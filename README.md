@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — a synthesized, loopable E-minor riff with palm-mute chugs and open ringing strings, available in three tone variants: clean, overdriven, distorted (no instrument needed)
+   - **Demo riff (built-in)** — a synthesized, loopable E-minor riff with palm-mute chugs and open ringing strings, available in three tone variants: clean (unprocessed, no drive), overdrive (crunch), distorted (high-gain double-stage saturation) (no instrument needed)
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -182,7 +182,7 @@ The 26 analysis bands are log-spaced from 40 Hz to 16 kHz. Band values are a **p
 - `fadeMs: 0` is honored explicitly (no fade). Omitted `lengthMs`/`fadeMs` default to 500/50. Synth responses report effective `lengthMs`, `fadeMs`, `lengthSamples`, `fadeSamples`.
 - `peakSample` is the peak index within the truncated/faded output IR.
 - The soft floor guard has intentional hard frequency edges at `guardLow` and `guardHigh`; the guard applies only inside that range.
-- The preview uses `ConvolverNode.normalize = false` with a single scalar gain of `targetRms / (srcRms * irRms)` (`targetRms = 0.178`, approx. -15 dBFS reference output RMS; live input uses nominal `srcRms = 0.1`), recomputed on IR swap and preview source change, so the exported IR's actual relative response is what you hear. Output volume is adjustable and a safety limiter sits before the output.
+- The preview uses `ConvolverNode.normalize = false` with a single scalar gain of `targetRms / (srcRms * irRms)` (`targetRms = 0.224`, approx. -13 dBFS reference output RMS; live input uses nominal `srcRms = 0.1`), recomputed on IR swap and preview source change, so the exported IR's actual relative response is what you hear. Output volume is adjustable and a safety limiter sits before the output.
 - A 44.1 kHz (or other non-48 kHz) WAV passed to `compare` or `/api/compare` is resampled through ffmpeg/soxr; the CLI `compare --ffmpeg` and server `--ffmpeg` paths are honored.
 
 ## Project layout

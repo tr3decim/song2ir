@@ -170,9 +170,20 @@ func runSelftest() int {
 			}
 		}
 		demoPeakOK := math.Abs(demoPeak-0.7) <= 0.1
+		demoRms := 0.0
+		if len(demo) > 0 {
+			sum := 0.0
+			for _, s := range demo {
+				if !math.IsNaN(s) && !math.IsInf(s, 0) {
+					sum += s * s
+				}
+			}
+			demoRms = math.Sqrt(sum / float64(len(demo)))
+		}
 		fmt.Printf("demo riff %s length=%.3fs samples=%d (4-8s) %s\n", variant.name, demoDur, len(demo), passFail(demoLenOK))
 		fmt.Printf("demo riff %s loop boundary zero-crossing %s\n", variant.name, passFail(demoZeroOK))
 		fmt.Printf("demo riff %s peak=%.4f (0.7+/-0.1) %s\n", variant.name, demoPeak, passFail(demoPeakOK))
+		fmt.Printf("demo riff %s rms=%.4f\n", variant.name, demoRms)
 		fmt.Printf("demo riff %s samples finite %s\n", variant.name, passFail(demoFinite))
 		if !demoLenOK || !demoZeroOK || !demoPeakOK || !demoFinite {
 			failed = true

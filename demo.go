@@ -14,21 +14,28 @@ const (
 	demoBPM         = 90.0
 	demoBeats       = 8
 	demoSlots       = 16
-	demoVersion     = 3
+	demoVersion     = 4
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
+)
+
+const (
+	demoDistStage1Drive = 8.0
+	demoDistStage2Drive = 4.0
+	demoDistHPFHz       = 75.0
 )
 
 type demoVariant struct {
 	name  string
 	file  string
+	mode  string
 	drive float64
 }
 
 var demoVariants = []demoVariant{
-	{name: "clean", file: "demo-clean.wav", drive: 1.3},
-	{name: "overdrive", file: "demo-overdrive.wav", drive: 3.0},
-	{name: "dist", file: "demo-dist.wav", drive: 7.0},
+	{name: "clean", file: "demo-clean.wav", mode: "none"},
+	{name: "overdrive", file: "demo-overdrive.wav", mode: "single", drive: 3.0},
+	{name: "dist", file: "demo-dist.wav", mode: "cascade", drive: demoDistStage1Drive},
 }
 
 var demoMu sync.Mutex
@@ -152,27 +159,58 @@ func buildDemoRaw() []float64 {
 	return raw
 }
 
-func driveDemoRiff(src []float64, drive float64) []float64 {
+func demoPreDriveHPF(src []float64, fc float64) []float64 {
+	out := make([]float64, len(src))
+	if len(src) == 0 {
+		return out
+	}
+	dt := 1.0 / float64(sampleRate)
+	rc := 1.0 / (2 * math.Pi * fc)
+	alpha := rc / (rc + dt)
+	prevX := src[0]
+	prevY := 0.0
+	for i, x := range src {
+		y := alpha * (prevY + x - prevX)
+		out[i] = y
+		prevX = x
+		prevY = y
+	}
+	return out
+}
+
+func driveDemoRiff(src []float64, v demoVariant) []float64 {
 	total := len(src)
 	raw := append([]float64(nil), src...)
+	if v.mode == "cascade" {
+		raw = demoPreDriveHPF(raw, demoDistHPFHz)
+	}
 	peakRaw := 0.0
-	for _, v := range raw {
-		if math.Abs(v) > peakRaw {
-			peakRaw = math.Abs(v)
+	for _, x := range raw {
+		if math.Abs(x) > peakRaw {
+			peakRaw = math.Abs(x)
 		}
 	}
 	if peakRaw <= 0 {
 		return raw
 	}
-	norm := math.Tanh(drive)
-	for i, v := range raw {
-		x := v / peakRaw * 0.9
-		raw[i] = math.Tanh(drive*x) / norm
+	switch v.mode {
+	case "single":
+		norm := math.Tanh(v.drive)
+		for i, x := range raw {
+			raw[i] = math.Tanh(v.drive*x/peakRaw*0.9) / norm
+		}
+	case "cascade":
+		norm1 := math.Tanh(v.drive)
+		norm2 := math.Tanh(demoDistStage2Drive)
+		for i, x := range raw {
+			y := math.Tanh(v.drive*x/peakRaw*0.9) / norm1
+			raw[i] = math.Tanh(demoDistStage2Drive*y) / norm2
+		}
 	}
 	peak := 0.0
-	for _, v := range raw {
-		if math.Abs(v) > peak {
-			peak = math.Abs(v)
+	for _, x := range raw {
+		if math.Abs(x) > peak {
+			peak = math.Abs(x)
 		}
 	}
 	if peak > 0 {
@@ -194,7 +232,7 @@ func driveDemoRiff(src []float64, drive float64) []float64 {
 }
 
 func generateDemoRiff(v demoVariant) []float64 {
-	return driveDemoRiff(buildDemoRaw(), v.drive)
+	return driveDemoRiff(buildDemoRaw(), v)
 }
 
 func demoVariantByName(name string) (demoVariant, bool) {
