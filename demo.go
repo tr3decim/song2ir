@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	demoVersion     = 21
+	demoVersion     = 22
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 	demoCleanAsset  = "assets/demo-clean.wav"
@@ -19,14 +19,14 @@ const (
 
 var (
 	odHPFHz        = 150.0
-	odPreGain      = 20.0
+	odPreGain      = 32.0
 	odMidGainDB    = 3.5
 	odMidHz        = 800.0
 	odMidQ         = 1.0
 	odLPFHz        = 6500.0
 	distHPFHz      = 90.0
-	distPreGain    = 25.0
-	distClipCeil   = 0.35
+	distPreGain    = 15.0
+	distClipCeil   = 0.45
 	distMidGainDB  = 5.0
 	distMidHz      = 900.0
 	distMidQ       = 1.0
