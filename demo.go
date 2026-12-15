@@ -11,14 +11,19 @@ import (
 )
 
 const (
-	demoVersion     = 20
+	demoVersion     = 21
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 	demoCleanAsset  = "assets/demo-clean.wav"
 )
 
 var (
-	odPreGain      = 8.0
+	odHPFHz        = 150.0
+	odPreGain      = 20.0
+	odMidGainDB    = 3.5
+	odMidHz        = 800.0
+	odMidQ         = 1.0
+	odLPFHz        = 6500.0
 	distHPFHz      = 90.0
 	distPreGain    = 25.0
 	distClipCeil   = 0.35
@@ -96,11 +101,14 @@ func normalizePeak(raw []float64, target float64) {
 	}
 }
 
-func deriveDrive(src []float64, preGain float64) []float64 {
-	out := make([]float64, len(src))
-	for i, x := range src {
-		out[i] = math.Tanh(preGain * x)
+func deriveOverdrive(src []float64) []float64 {
+	out := append([]float64(nil), src...)
+	runBiquad(out, newHighpassBiquad(odHPFHz, 0.7071067811865476))
+	for i := range out {
+		out[i] = math.Tanh(odPreGain * out[i])
 	}
+	runBiquad(out, newPeakingBiquad(odMidHz, odMidQ, odMidGainDB))
+	runBiquad(out, newLowpassBiquad(odLPFHz, 0.7071067811865476))
 	applyEdgeFades(out)
 	normalizePeak(out, 0.7)
 	return out
@@ -305,7 +313,7 @@ func ensureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
 	if rate != sampleRate || len(cleanSamples) == 0 {
 		return nil, false, errors.New("demo asset invalid")
 	}
-	odSamples := deriveDrive(cleanSamples, odPreGain)
+	odSamples := deriveOverdrive(cleanSamples)
 	distSamples := deriveDistortion(cleanSamples)
 	for i, v := range demoVariants {
 		switch v.name {

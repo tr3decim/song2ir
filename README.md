@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — an embedded recording of a real guitar (the clean take), loopable, in three tone variants all derived from it: clean (copied verbatim), overdrive (clean take with 4.5x pre-gain into tanh), distorted (clean take through a pedal chain: 90 Hz HPF, 900 Hz +5 dB mid boost, 25x pre-gain into a hard clamp at 0.35, 3.2 kHz +3.5 dB presence shelf, 1.5 tanh corner rounding, 7.5 kHz 2-pole LPF); no synthesized strings, and the distortion take is no longer used as a source
+   - **Demo riff (built-in)** — an embedded recording of a real guitar (the clean take), loopable, in three tone variants all derived from it: clean (copied verbatim), overdrive (clean take through an overdrive-pedal chain: 150 Hz HPF, 20x pre-gain into tanh, 800 Hz +3.5 dB mid hump, 6.5 kHz LPF), distorted (clean take through a pedal chain: 90 Hz HPF, 900 Hz +5 dB mid boost, 25x pre-gain into a hard clamp at 0.35, 3.2 kHz +3.5 dB presence shelf, 1.5 tanh corner rounding, 7.5 kHz 2-pole LPF); no synthesized strings, and the distortion take is no longer used as a source
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -137,7 +137,7 @@ Notes:
 ```text
 ~/song2ir-data/
   demo-clean.wav           embedded clean guitar take (written to data dir on first run, rewritten when outdated)
-  demo-overdrive.wav       clean take with light drive (4.5x pre-gain into tanh, derived at runtime)
+  demo-overdrive.wav       clean take through an overdrive-pedal chain (150 Hz HPF, 20x pre-gain tanh, 800 Hz mid hump, 6.5 kHz LPF, derived at runtime)
   demo-dist.wav            clean take through the pedal chain (hard clip ±0.35 at 25x pre-gain, mid/presence EQ, derived at runtime)
   demo-riff.ver            built-in riff version marker
   demo-custom.wav          user-provided preview source
