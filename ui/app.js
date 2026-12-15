@@ -888,6 +888,7 @@ function updateRiffButton() {
 function updatePreviewBlocks() {
   const t = $('previewSource').value;
   $('demoControls').classList.toggle('hidden', t !== 'demo');
+  $('demoWarning').classList.toggle('hidden', t !== 'demo');
   $('customControls').classList.toggle('hidden', t !== 'custom');
   $('liveControls').classList.toggle('hidden', t !== 'live');
   updateRiffButton();
