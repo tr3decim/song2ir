@@ -348,7 +348,7 @@ function renderBandTable(result) {
   dl.textContent = 'download ' + (result.wav || 'WAV');
   dl.classList.remove('hidden');
   if (!result.live) {
-    $('synthStatus').textContent = `Synthesized ${result.wav} · peak ${Number(result.peakDb).toFixed(2)} dBFS · RMS ${Number(result.rmsDb).toFixed(2)} dBFS`;
+    $('synthStatus').textContent = `✓ ${result.wav} saved — download it and load it into your amp sim (peak ${Number(result.peakDb).toFixed(2)} dB, level ${Number(result.rmsDb).toFixed(2)} dB)`;
   }
 }
 function escapeHtml(s) {
@@ -358,7 +358,7 @@ function renderHistory() {
   const root = $('historyList');
   root.innerHTML = '';
   if (!state.history.length) {
-    root.innerHTML = '<div class="small muted">No IRs yet. Synthesize one above.</div>';
+    root.innerHTML = '<div class="small muted">Your synthesized IRs will appear here.</div>';
     return;
   }
   state.history.forEach((h) => {
@@ -368,7 +368,7 @@ function renderHistory() {
     cb.type = 'checkbox'; cb.checked = state.selectedIRs.has(h.name);
     cb.addEventListener('change', () => {
       if (cb.checked) state.selectedIRs.add(h.name); else state.selectedIRs.delete(h.name);
-      $('compareStatus').textContent = state.selectedIRs.size ? `${state.selectedIRs.size} selected` : 'select IRs from history';
+      $('compareStatus').textContent = state.selectedIRs.size ? `${state.selectedIRs.size} selected` : 'Tick IRs in the history list first';
     });
     const name = document.createElement('div');
     name.className = 'name';
@@ -421,7 +421,7 @@ function renderCompare() {
   drawCompare();
   const root = $('compareTable');
   if (!state.compare || !state.compare.items || !state.compare.items.length) {
-    root.innerHTML = '<div class="small muted">No comparison yet.</div>';
+    root.innerHTML = '<div class="small muted">Tick IRs above, then press \'Compare selected\'.</div>';
     return;
   }
   const names = state.compare.tableNames || [];
@@ -460,7 +460,7 @@ function setAnalyzeStatus(msg, pct) {
 }
 async function handleUploadFile(file) {
   if (!file) return;
-  setGlobal('uploading ' + file.name);
+  setGlobal('Uploading ' + file.name);
   setAnalyzeStatus('Uploading ' + file.name + '...', 0);
   try {
     const fd = new FormData();
@@ -477,13 +477,13 @@ async function handleUploadFile(file) {
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 async function analyzeSong() {
   const path = $('filePath').value.trim();
-  if (!path) { toast('enter a file path or drop an audio file', true); return; }
+  if (!path) { toast('Drop a song above or click the dropzone to choose one', true); return; }
   const channel = $('channel').value;
   const force = $('forceAnalyze').checked;
   const body = { path, channel, force, async: true };
   if (state.project && (path === state.uploadedPath || (state.spectrum && path === state.spectrum.source))) body.project = state.project;
   $('analyzeBtn').disabled = true;
-  setAnalyzeStatus('Starting analysis...', 1);
+  setAnalyzeStatus('Reading your file...', 1);
   setGlobal('analyzing');
   try {
     const resp = await api('/api/analyze', {
@@ -496,10 +496,10 @@ async function analyzeSong() {
         job = await api('/api/analyze/status?job=' + encodeURIComponent(resp.jobId));
         if (job.phase === 'analyzing' && job.totalWindows > 0) {
           const pct = 5 + 90 * (job.windowsProcessed / job.totalWindows);
-          setAnalyzeStatus(`Analyzing windows ${job.windowsProcessed} / ${job.totalWindows}...`, pct);
-          setGlobal(`analyzing ${job.windowsProcessed}/${job.totalWindows}`);
+          setAnalyzeStatus(`Analyzing tone... ${Math.round(pct)}%`, pct);
+          setGlobal(`Analyzing ${job.windowsProcessed}/${job.totalWindows}`);
         } else if (job.phase === 'decoding') {
-          setAnalyzeStatus('Decoding + resampling to 48 kHz...', 3);
+          setAnalyzeStatus('Preparing audio...', 3);
         }
         if (job.done) break;
       }
@@ -517,6 +517,12 @@ async function analyzeSong() {
     $('analyzeBtn').disabled = false;
   }
 }
+function suggestIrName(src) {
+  const base = String(src || '').split(/[\\/]/).pop() || '';
+  const stem = base.replace(/\.[^.]+$/, '');
+  const cleaned = stem.toLowerCase().replace(/\s+/g, '-').trim();
+  return cleaned ? cleaned + '-ir' : '';
+}
 function onAnalyzed(resp) {
   if (!resp || !resp.spectrum) return;
   state.project = resp.project;
@@ -526,6 +532,11 @@ function onAnalyzed(resp) {
   state.selectedIRs.clear();
   setProjectUI(resp.project);
   $('filePath').value = resp.spectrum.source || $('filePath').value;
+  const irField = $('irName');
+  if (irField && !irField.value.trim()) {
+    const suggested = suggestIrName(resp.spectrum.source || $('filePath').value || resp.project);
+    if (suggested) irField.value = suggested;
+  }
   if (resp.spectrum.channel) $('channel').value = resp.spectrum.channel;
   const note = resp.note || resp.spectrum.note || '';
   setAnalyzeStatus(
@@ -566,7 +577,7 @@ async function doSynthesize() {
       }
     }
     setGlobal('IR synthesized');
-    toast('Synthesized ' + resp.wav);
+    toast('✓ ' + resp.wav + ' saved');
   } catch (e) {
     $('synthStatus').textContent = 'Synthesis failed: ' + e.message;
     toast('synth: ' + e.message, true);
@@ -969,7 +980,7 @@ async function enableMonitor() {
     state.audio.monitorOn = true;
     $('monitorEnable').disabled = true;
     $('monitorDisable').disabled = false;
-    $('monitorState').textContent = 'Monitor is ON (live input → convolver → output)';
+    $('monitorState').textContent = 'Live input ON — you are hearing yourself through the IR';
     updateInputLabel();
     setPreview('live input → convolver → output');
     await enumerateOutputs();
@@ -990,7 +1001,7 @@ function disableMonitor() {
   state.audio.monitorOn = false;
   $('monitorEnable').disabled = false;
   $('monitorDisable').disabled = true;
-  $('monitorState').textContent = 'Monitor is OFF';
+  $('monitorState').textContent = 'Live input off — enable it to hear your guitar';
   updateInputLabel();
   if (!state.audio.riffPlaying) {
     setPreview('preview idle');

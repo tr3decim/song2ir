@@ -15,7 +15,7 @@
 </header>
 <main class="layout">
   <section class="card" id="sourceCard">
-    <div class="card-head"><h2>1 · Source</h2><span class="hint">decode → analyze → spectrum.json</span></div>
+    <div class="card-head"><h2>1 · Source</h2><span class="hint">Load a song — we extract the guitar tone from it. MP3, FLAC, WAV, OGG, M4A — anything ffmpeg reads</span></div>
     <div class="row">
       <input id="filePath" type="text" placeholder="/path/to/song.flac" autocomplete="off">
       <button id="analyzeBtn" class="primary">Analyze</button>
@@ -32,15 +32,15 @@
       <label class="check"><input type="checkbox" id="forceAnalyze"> force reanalyze</label>
     </div>
     <div id="dropZone" class="dropzone" tabindex="0">
-      <strong>Drop an audio file here</strong> or click to choose
+      <strong>Drop a song here</strong> — or click to browse your files
       <input type="file" id="fileInput" accept="audio/*,.flac,.wav,.mp3,.ogg,.m4a,.opus" hidden>
     </div>
     <div class="progress"><div id="analyzeProgress" class="progress-bar"></div></div>
-    <div id="analyzeStatus" class="small muted">No analysis yet.</div>
+    <div id="analyzeStatus" class="small muted">Load a song above and press Analyze to begin.</div>
   </section>
 
   <section class="card" id="previewCard">
-    <div class="card-head"><h2>5 · Preview</h2><span class="hint">source → ConvolverNode(IR) → output</span></div>
+    <div class="card-head"><h2>5 · Preview</h2><span class="hint">Hear how your tone sounds before exporting — through the built-in riff, your own file, or your live guitar</span></div>
     <div class="row wrap">
       <label class="field-inline">Preview source
         <select id="previewSource">
@@ -69,7 +69,7 @@
       </div>
     </div>
     <div class="preview-block hidden" id="customControls">
-      <div id="customDrop" class="dropzone small-drop" tabindex="0">Drop custom audio here or click to choose
+      <div id="customDrop" class="dropzone small-drop" tabindex="0">Drop your own audio here — or click to browse (it will loop through the IR)
         <input type="file" id="customFileInput" accept="audio/*,.flac,.wav,.mp3,.ogg,.m4a,.opus" hidden>
       </div>
       <div id="customInfo" class="small muted">No custom file loaded.</div>
@@ -78,20 +78,20 @@
       <div class="row wrap">
         <button id="monitorEnable" class="danger">Enable live monitor</button>
         <button id="monitorDisable" class="ghost" disabled>Disable monitor</button>
-        <span id="monitorState" class="small muted">Monitor is OFF</span>
+        <span id="monitorState" class="small muted">Live input off — enable it to hear your guitar</span>
       </div>
-      <div class="warning">Feedback guard: live input is OFF by default. Use headphones or turn speakers down before enabling the monitor.</div>
+      <div class="warning">Live input starts muted to prevent speaker feedback. Put on headphones first, then enable the monitor.</div>
     </div>
     <div class="row wrap">
       <label class="field-inline">Output volume <input id="masterVolume" type="range" min="0" max="1.5" step="0.01" value="0.8"></label>
       <span id="previewStatus" class="small muted">preview idle</span>
     </div>
-    <div class="small muted">Convolver normalize=false · preview gain is calibrated to a ~-13 dBFS reference output RMS from the source RMS and the IR RMS, so the preview uses the exported IR's actual relative response; adjust Output volume to taste.</div>
+    <div class="small muted">The preview plays through your IR exactly as the exported file will sound. Use Output volume to taste. (Technical detail: gain auto-calibrates per IR so all tones play at the same reference level.)</div>
     <div class="canvas-wrap small-canvas"><canvas id="inputSpectrumCanvas"></canvas><div class="canvas-label" id="inputSpectrumLabel">input spectrum · monitor off</div></div>
   </section>
 
   <section class="card span2" id="visualCard">
-    <div class="card-head"><h2>2 · Visuals</h2><span class="hint">measured per-bin transfer estimate (26 log bands) + live shaped curve</span></div>
+    <div class="card-head"><h2>2 · Visuals</h2><span class="hint">Blue = the tone measured from your song · Amber = after your shaping. The table shows how each frequency band changes</span></div>
     <div class="visual-grid">
       <div>
         <div class="canvas-wrap"><canvas id="spectrumCanvas"></canvas>
@@ -103,18 +103,18 @@
       </div>
       <div>
         <h3>Verification bands <span class="hint">per-bin transfer estimate · dB rel 125 Hz</span></h3>
-        <div id="bandTableWrap" class="table-wrap"><div class="small muted">No IR synthesized yet.</div></div>
+        <div id="bandTableWrap" class="table-wrap"><div class="small muted">Press 'Synthesize IR WAV' to create your first IR file.</div></div>
         <div id="irMeta" class="small muted"></div>
       </div>
     </div>
   </section>
 
   <section class="card span2" id="toneCard">
-    <div class="card-head"><h2>3 · Tone panel</h2><span class="hint">full stack · every change re-shapes live</span></div>
+    <div class="card-head"><h2>3 · Tone panel</h2><span class="hint">Shape the tone with presets and sliders — every change is heard instantly in the preview below</span></div>
     <div class="row wrap preset-row">
       <label class="field-inline">Preset <select id="presetSelect"></select></label>
       <button id="loadPresetBtn" class="primary">Load preset</button>
-      <label class="field-inline">Save as <input id="presetName" type="text" placeholder="my preset"></label>
+      <label class="field-inline">Save as <input id="presetName" type="text" placeholder="e.g. my-metal-tone"></label>
       <button id="savePresetBtn" class="ghost">Save preset</button>
       <span id="presetStatus" class="small muted"></span>
     </div>
@@ -122,26 +122,26 @@
   </section>
 
   <section class="card" id="synthCard">
-    <div class="card-head"><h2>4 · Synthesize</h2><span class="hint">min-phase IR → pcm_s24le / 48 kHz / mono</span></div>
+    <div class="card-head"><h2>4 · Synthesize</h2><span class="hint">Save your shaped tone as an IR file — a 24-bit/48 kHz WAV you can load into any amp sim (NeuralDSP, Guitar Rig, TH-U, ...)</span></div>
     <div class="row wrap">
-      <label class="field-inline">IR name <input id="irName" type="text" placeholder="ir" autocomplete="off"></label>
+      <label class="field-inline">IR name <input id="irName" type="text" placeholder="e.g. inamorata-cab" autocomplete="off"></label>
       <button id="synthBtn" class="primary">Synthesize IR WAV</button>
     </div>
-    <div id="synthStatus" class="small muted">No IR synthesized yet.</div>
+    <div id="synthStatus" class="small muted">Press 'Synthesize IR WAV' to create your first IR file.</div>
     <div class="row wrap"><a id="downloadLink" class="button-link hidden" download>download WAV</a></div>
     <h3>IR history <span class="hint">pick for compare / download</span></h3>
-    <div id="historyList" class="history-list"><div class="small muted">No IRs yet.</div></div>
+    <div id="historyList" class="history-list"><div class="small muted">Your synthesized IRs will appear here.</div></div>
   </section>
 
   <section class="card" id="compareCard">
-    <div class="card-head"><h2>Multi-IR compare</h2><span class="hint">overlay curves + band table</span></div>
+    <div class="card-head"><h2>Multi-IR compare</h2><span class="hint">Tick two or more IRs in the history and overlay their tones</span></div>
     <div class="row wrap">
       <button id="compareBtn" class="primary">Compare selected</button>
-      <span id="compareStatus" class="small muted">select IRs from history</span>
+      <span id="compareStatus" class="small muted">Tick IRs in the history list first</span>
     </div>
     <div class="canvas-wrap small-canvas"><canvas id="compareCanvas"></canvas></div>
     <div class="small muted">Curves and table use per-bin transfer estimates (mean power per FFT bin in each log band), not 1/3-octave band energy.</div>
-    <div id="compareTable" class="table-wrap"><div class="small muted">No comparison yet.</div></div>
+    <div id="compareTable" class="table-wrap"><div class="small muted">Tick IRs above, then press 'Compare selected'.</div></div>
   </section>
 </main>
 <div id="toast" class="toast hidden"></div>

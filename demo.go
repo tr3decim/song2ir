@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	demoVersion       = 17
+	demoVersion       = 18
 	demoVersionFile   = "demo-riff.ver"
 	customName        = "demo-custom.wav"
 	demoCleanAsset    = "assets/demo-clean.wav"
@@ -19,17 +19,22 @@ const (
 )
 
 var (
-	odExtraPreGain = 1.5
-	distHPFHz      = 90.0
-	distPreGain    = 25.0
-	distClipCeil   = 0.35
-	distMidGainDB  = 3.5
-	distMidHz      = 800.0
-	distMidQ       = 1.0
-	distRoundStage = 1.5
-	distPresenceDB = 2.5
-	distPresenceHz = 3200.0
-	distLPFHz      = 7500.0
+	odExtraPreGain    = 1.5
+	distHPFHz         = 90.0
+	distExciterLowHz  = 150.0
+	distExciterHighHz = 500.0
+	distExciterLPHz   = 1200.0
+	distExciterMix    = 0.5
+	distExciterDrive  = 4.0
+	distPreGain       = 25.0
+	distClipCeil      = 0.35
+	distMidGainDB     = 5.0
+	distMidHz         = 900.0
+	distMidQ          = 1.0
+	distRoundStage    = 1.5
+	distPresenceDB    = 3.5
+	distPresenceHz    = 3200.0
+	distLPFHz         = 7500.0
 )
 
 type demoVariant struct {
@@ -189,9 +194,51 @@ func newLowpassBiquad(f0, q float64) *biquad {
 	return newBiquad(b0, b1, b2, a0, a1, a2)
 }
 
+func buildDistExciter(src []float64) []float64 {
+	band := append([]float64(nil), src...)
+	runBiquad(band, newHighpassBiquad(distExciterLowHz, 0.7071067811865476))
+	runBiquad(band, newLowpassBiquad(distExciterHighHz, 0.7071067811865476))
+	for i := range band {
+		band[i] = math.Abs(band[i])
+	}
+	runBiquad(band, newLowpassBiquad(distExciterLPHz, 0.7071067811865476))
+	mean := 0.0
+	for _, v := range band {
+		mean += v
+	}
+	if len(band) > 0 {
+		mean /= float64(len(band))
+	}
+	for i := range band {
+		band[i] -= mean
+	}
+	return band
+}
+
+func rmsSlice(x []float64) float64 {
+	if len(x) == 0 {
+		return 0
+	}
+	s := 0.0
+	for _, v := range x {
+		s += v * v
+	}
+	return math.Sqrt(s / float64(len(x)))
+}
+
 func deriveDistortion(src []float64) []float64 {
 	x := append([]float64(nil), src...)
 	runBiquad(x, newHighpassBiquad(distHPFHz, 0.7071067811865476))
+	exc := buildDistExciter(x)
+	if xr, er := rmsSlice(x), rmsSlice(exc); er > 0 {
+		sc := xr / er * distExciterDrive
+		for i := range exc {
+			exc[i] *= sc
+		}
+	}
+	for i := range x {
+		x[i] += distExciterMix * exc[i]
+	}
 	runBiquad(x, newPeakingBiquad(distMidHz, distMidQ, distMidGainDB))
 	for i := range x {
 		v := x[i] * distPreGain
