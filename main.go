@@ -172,7 +172,7 @@ func runSelftest() int {
 		demoSamples := map[string][]float64{
 			"clean":     cleanSamples,
 			"overdrive": deriveDrive(distTakeSamples, odExtraPreGain),
-			"dist":      deriveDrive(distTakeSamples, distExtraPreGain),
+			"dist":      deriveDistortion(distTakeSamples),
 		}
 		demoRates := map[string]int{
 			"clean":     cleanRate,

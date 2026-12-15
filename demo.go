@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	demoVersion       = 14
+	demoVersion       = 15
 	demoVersionFile   = "demo-riff.ver"
 	customName        = "demo-custom.wav"
 	demoCleanAsset    = "assets/demo-clean.wav"
@@ -19,8 +19,16 @@ const (
 )
 
 var (
-	odExtraPreGain   = 1.5
-	distExtraPreGain = 10.0
+	odExtraPreGain = 1.5
+	distHPFHz      = 150.0
+	distGain1      = 12.0
+	distMidGainDB  = 3.5
+	distMidHz      = 800.0
+	distMidQ       = 1.0
+	distStage2     = 2.5
+	distPresenceDB = 2.5
+	distPresenceHz = 3200.0
+	distLPFHz      = 2200.0
 )
 
 type demoVariant struct {
@@ -96,6 +104,117 @@ func deriveDrive(src []float64, preGain float64) []float64 {
 	applyEdgeFades(out)
 	normalizePeak(out, 0.7)
 	return out
+}
+
+type biquad struct {
+	b0, b1, b2 float64
+	a1, a2     float64
+	z1, z2     float64
+}
+
+func newBiquad(b0, b1, b2, a0, a1, a2 float64) *biquad {
+	return &biquad{b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0}
+}
+
+func (f *biquad) process(x float64) float64 {
+	y := f.b0*x + f.z1
+	f.z1 = f.b1*x - f.a1*y + f.z2
+	f.z2 = f.b2*x - f.a2*y
+	return y
+}
+
+func runBiquad(buf []float64, f *biquad) {
+	for i, x := range buf {
+		buf[i] = f.process(x)
+	}
+}
+
+func newHighpassBiquad(f0, q float64) *biquad {
+	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	cosw := math.Cos(w0)
+	sinw := math.Sin(w0)
+	alpha := sinw / (2 * q)
+	b0 := (1 + cosw) / 2
+	b1 := -(1 + cosw)
+	b2 := (1 + cosw) / 2
+	a0 := 1 + alpha
+	a1 := -2 * cosw
+	a2 := 1 - alpha
+	return newBiquad(b0, b1, b2, a0, a1, a2)
+}
+
+func newPeakingBiquad(f0, q, gainDB float64) *biquad {
+	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	cosw := math.Cos(w0)
+	sinw := math.Sin(w0)
+	alpha := sinw / (2 * q)
+	A := math.Pow(10, gainDB/40)
+	b0 := 1 + alpha*A
+	b1 := -2 * cosw
+	b2 := 1 - alpha*A
+	a0 := 1 + alpha/A
+	a1 := -2 * cosw
+	a2 := 1 - alpha/A
+	return newBiquad(b0, b1, b2, a0, a1, a2)
+}
+
+func newHighShelfBiquad(f0, gainDB float64) *biquad {
+	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	cosw := math.Cos(w0)
+	sinw := math.Sin(w0)
+	A := math.Pow(10, gainDB/40)
+	alpha := sinw / 2 * math.Sqrt2
+	sqA := math.Sqrt(A)
+	b0 := A * ((A + 1) + (A-1)*cosw + 2*sqA*alpha)
+	b1 := -2 * A * ((A - 1) + (A+1)*cosw)
+	b2 := A * ((A + 1) + (A-1)*cosw - 2*sqA*alpha)
+	a0 := (A + 1) - (A-1)*cosw + 2*sqA*alpha
+	a1 := 2 * ((A - 1) - (A+1)*cosw)
+	a2 := (A + 1) - (A-1)*cosw - 2*sqA*alpha
+	return newBiquad(b0, b1, b2, a0, a1, a2)
+}
+
+func newLowpassBiquad(f0, q float64) *biquad {
+	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	cosw := math.Cos(w0)
+	sinw := math.Sin(w0)
+	alpha := sinw / (2 * q)
+	b0 := (1 - cosw) / 2
+	b1 := 1 - cosw
+	b2 := (1 - cosw) / 2
+	a0 := 1 + alpha
+	a1 := -2 * cosw
+	a2 := 1 - alpha
+	return newBiquad(b0, b1, b2, a0, a1, a2)
+}
+
+func deriveDistortion(src []float64) []float64 {
+	x := append([]float64(nil), src...)
+	runBiquad(x, newHighpassBiquad(distHPFHz, 0.7071067811865476))
+	for i := range x {
+		x[i] = math.Tanh(distGain1 * x[i])
+	}
+	runBiquad(x, newPeakingBiquad(distMidHz, distMidQ, distMidGainDB))
+	peak := 0.0
+	for _, v := range x {
+		if math.Abs(v) > peak {
+			peak = math.Abs(v)
+		}
+	}
+	if peak > 0 {
+		g := 1.0 / peak
+		for i := range x {
+			x[i] *= g
+		}
+	}
+	for i := range x {
+		x[i] = math.Tanh(distStage2 * x[i])
+	}
+	runBiquad(x, newHighShelfBiquad(distPresenceHz, distPresenceDB))
+	runBiquad(x, newLowpassBiquad(distLPFHz, 0.7071067811865476))
+	applyEdgeFades(x)
+	normalizePeak(x, 0.7)
+	return x
 }
 
 func demoVariantByName(name string) (demoVariant, bool) {
@@ -184,7 +303,7 @@ func ensureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
 		return nil, false, errors.New("demo asset invalid")
 	}
 	odSamples := deriveDrive(distSamples, odExtraPreGain)
-	distSamples = deriveDrive(distSamples, distExtraPreGain)
+	distSamples = deriveDistortion(distSamples)
 	for i, v := range demoVariants {
 		switch v.name {
 		case "clean":

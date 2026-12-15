@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean take copied verbatim), overdrive (distortion take with light added drive, 1.5x pre-gain into tanh), distorted (distortion take with additional drive, 3.5x pre-gain into tanh); no synthesized strings
+   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean take copied verbatim), overdrive (distortion take with light added drive, 1.5x pre-gain into tanh), distorted (distortion take through a mini high-gain amp chain: 150 Hz HPF, 12x pre-gain into tanh, 800 Hz mid boost, 2.5x second tanh stage, 3.2 kHz presence shelf, 2.2 kHz 2-pole LPF); no synthesized strings
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -138,7 +138,7 @@ Notes:
 ~/song2ir-data/
   demo-clean.wav           embedded clean guitar take (written to data dir on first run, rewritten when outdated)
   demo-overdrive.wav       distortion take with light added drive (1.5x pre-gain into tanh, derived at runtime)
-  demo-dist.wav            distortion take with additional drive (3.5x pre-gain into tanh, derived at runtime)
+  demo-dist.wav            distortion take through a mini high-gain amp chain (derived at runtime)
   demo-riff.ver            built-in riff version marker
   demo-custom.wav          user-provided preview source
   presets.json             user presets
