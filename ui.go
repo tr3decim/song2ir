@@ -17,6 +17,7 @@ func (a *App) uiHandler() http.Handler {
 	}
 	fileServer := http.FileServer(http.FS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			data, err := fs.ReadFile(sub, "index.html")
 			if err != nil {
