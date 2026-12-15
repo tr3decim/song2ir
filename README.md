@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — a synthesized, loopable E-minor riff with palm-mute chugs and open ringing strings (no instrument needed)
+   - **Demo riff (built-in)** — a synthesized, loopable E-minor riff with palm-mute chugs and open ringing strings, available in three tone variants: clean, overdriven, distorted (no instrument needed)
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -136,7 +136,9 @@ Notes:
 
 ```text
 ~/song2ir-data/
-  demo-riff.wav            built-in preview riff (generated on first run, regenerated when outdated)
+  demo-clean.wav           built-in preview riff, clean tone (generated on first run, regenerated when outdated)
+  demo-overdrive.wav       built-in preview riff, overdriven tone
+  demo-dist.wav            built-in preview riff, distorted tone
   demo-riff.ver            built-in riff version marker
   demo-custom.wav          user-provided preview source
   presets.json             user presets
@@ -164,10 +166,10 @@ GET  /api/presets         -> {builtin, user}
 POST /api/presets         {name, params}
 GET  /api/compare         ?project=<id>&files=a.wav,b.wav
 GET  /api/state           active project, spectrum, history, presets, demo info
-GET  /api/demo-riff       regenerate if missing or outdated
-POST /api/demo-riff       force regenerate
+GET  /api/demo-riff       regenerate all tone variants if missing or outdated
+POST /api/demo-riff       force regenerate all tone variants
 POST /api/demo-file       multipart custom preview source, max 512 MB
-GET  /api/audio/:file     demo-riff.wav or demo-custom.wav
+GET  /api/audio/:file     demo-clean.wav, demo-overdrive.wav, demo-dist.wav or demo-custom.wav
 ```
 
 ## Band semantics
@@ -180,7 +182,7 @@ The 26 analysis bands are log-spaced from 40 Hz to 16 kHz. Band values are a **p
 - `fadeMs: 0` is honored explicitly (no fade). Omitted `lengthMs`/`fadeMs` default to 500/50. Synth responses report effective `lengthMs`, `fadeMs`, `lengthSamples`, `fadeSamples`.
 - `peakSample` is the peak index within the truncated/faded output IR.
 - The soft floor guard has intentional hard frequency edges at `guardLow` and `guardHigh`; the guard applies only inside that range.
-- The preview uses `ConvolverNode.normalize = false` with a single scalar gain of `targetRms / (srcRms * irRms)` (`targetRms = 0.2`, approx. -14 dBFS reference output RMS; live input uses nominal `srcRms = 0.1`), recomputed on IR swap and preview source change, so the exported IR's actual relative response is what you hear. Output volume is adjustable and a safety limiter sits before the output.
+- The preview uses `ConvolverNode.normalize = false` with a single scalar gain of `targetRms / (srcRms * irRms)` (`targetRms = 0.126`, approx. -18 dBFS reference output RMS; live input uses nominal `srcRms = 0.1`), recomputed on IR swap and preview source change, so the exported IR's actual relative response is what you hear. Output volume is adjustable and a safety limiter sits before the output.
 - A 44.1 kHz (or other non-48 kHz) WAV passed to `compare` or `/api/compare` is resampled through ffmpeg/soxr; the CLI `compare --ffmpeg` and server `--ffmpeg` paths are honored.
 
 ## Project layout

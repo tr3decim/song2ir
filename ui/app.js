@@ -574,7 +574,7 @@ async function loadState() {
     const st = await api('/api/state');
     if (st.presets) state.presets = { builtin: st.presets.builtin || [], user: st.presets.user || [] };
     renderPresets();
-    if (st.demo) $('demoInfo').textContent = `${Number(st.demo.duration || 0).toFixed(2)}s · ${st.demo.bpm || 90} BPM · chugs + open strings · loop`;
+    if (st.demo) $('demoInfo').textContent = `${Number(st.demo.duration || 0).toFixed(2)}s · ${st.demo.bpm || 90} BPM · chugs + open strings · clean / overdriven / distorted · loop`;
     if (st.active) {
       state.project = st.active;
       setProjectUI(st.active);
@@ -654,7 +654,7 @@ function currentSourceRms() {
   return bufferRms(buffer);
 }
 function previewCompGain(irBuffer) {
-  const targetRms = 0.2;
+  const targetRms = 0.126;
   const srcRms = currentSourceRms();
   const irRms = bufferRms(irBuffer);
   if (!(srcRms > 1e-9) || !(irRms > 1e-9)) return 1;
@@ -739,12 +739,18 @@ async function ensureCurrentIR() {
     await fetchLiveIR(!state.audio.convChain);
   }
 }
+function currentRiffTone() {
+  const el = $('riffTone');
+  return (el && el.value) || 'dist';
+}
 async function loadDemoBuffer(forceRegen) {
+  const tone = currentRiffTone();
   const info = await api('/api/demo-riff', { method: forceRegen ? 'POST' : 'GET' });
-  const buf = await loadBufferFromURL(info.url);
+  const url = (info.urls && info.urls[tone]) || `/api/audio/demo-${tone}.wav${forceRegen ? '?t=' + Date.now() : ''}`;
+  const buf = await loadBufferFromURL(url);
   state.audio.demoBuffer = buf;
   refreshCompGain();
-  $('demoInfo').textContent = `${Number(info.duration || buf.duration || 0).toFixed(2)}s · ${info.bpm || 90} BPM · chugs + open strings · loop`;
+  $('demoInfo').textContent = `${Number(info.duration || buf.duration || 0).toFixed(2)}s · ${info.bpm || 90} BPM · chugs + open strings · clean / overdriven / distorted · loop`;
   return buf;
 }
 async function regenerateRiff() {
@@ -752,9 +758,17 @@ async function regenerateRiff() {
     const wasPlaying = state.audio.riffPlaying;
     if (wasPlaying) stopRiff();
     await loadDemoBuffer(true);
-    toast('Demo riff regenerated');
+    toast('Demo riff regenerated (clean / overdrive / dist)');
     if (wasPlaying) await startRiff();
   } catch (e) { toast('regenerate riff: ' + e.message, true); }
+}
+async function onRiffToneChange() {
+  const wasPlaying = state.audio.riffPlaying;
+  if (wasPlaying) stopRiff();
+  try {
+    await loadDemoBuffer(false);
+    if (wasPlaying) await startRiff();
+  } catch (e) { toast('riff tone: ' + e.message, true); }
 }
 async function uploadCustomFile(file) {
   if (!file) return;
@@ -1009,6 +1023,7 @@ function bindEvents() {
   $('previewSource').addEventListener('change', onSourceChange);
   $('riffPlayBtn').addEventListener('click', toggleRiffPlay);
   $('riffRegenBtn').addEventListener('click', regenerateRiff);
+  $('riffTone').addEventListener('change', onRiffToneChange);
   attachDrop($('customDrop'), $('customFileInput'), uploadCustomFile);
   $('monitorEnable').addEventListener('click', enableMonitor);
   $('monitorDisable').addEventListener('click', disableMonitor);

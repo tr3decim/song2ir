@@ -55,9 +55,16 @@
     </div>
     <div class="preview-block" id="demoControls">
       <div class="row wrap">
+        <label class="field-inline">Riff tone
+          <select id="riffTone">
+            <option value="clean">clean</option>
+            <option value="overdrive">overdriven</option>
+            <option value="dist" selected>distorted</option>
+          </select>
+        </label>
         <button id="riffPlayBtn" class="primary">▶ Play demo riff</button>
         <button id="riffRegenBtn" class="ghost">regenerate riff</button>
-        <span id="demoInfo" class="small muted">90 BPM · chugs + open strings · loop</span>
+        <span id="demoInfo" class="small muted">90 BPM · chugs + open strings · clean / overdriven / distorted · loop</span>
       </div>
     </div>
     <div class="preview-block hidden" id="customControls">
@@ -78,7 +85,7 @@
       <label class="field-inline">Output volume <input id="masterVolume" type="range" min="0" max="1" step="0.01" value="0.8"></label>
       <span id="previewStatus" class="small muted">preview idle</span>
     </div>
-    <div class="small muted">Convolver normalize=false · preview gain is calibrated to a ~-14 dBFS reference output RMS from the source RMS and the IR RMS, so the preview uses the exported IR's actual relative response; adjust Output volume to taste.</div>
+    <div class="small muted">Convolver normalize=false · preview gain is calibrated to a ~-18 dBFS reference output RMS from the source RMS and the IR RMS, so the preview uses the exported IR's actual relative response; adjust Output volume to taste.</div>
     <div class="canvas-wrap small-canvas"><canvas id="inputSpectrumCanvas"></canvas><div class="canvas-label" id="inputSpectrumLabel">input spectrum · monitor off</div></div>
   </section>
 

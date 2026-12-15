@@ -45,10 +45,10 @@ func main() {
 	if err := app.ensureBuiltinPresets(); err != nil {
 		log.Printf("builtin presets: %v", err)
 	}
-	if path, generated, err := ensureDemoRiff(dataDir, false); err != nil {
+	if paths, generated, err := ensureDemoRiffs(dataDir, false); err != nil {
 		log.Printf("demo riff: %v", err)
 	} else if generated {
-		log.Printf("generated demo riff: %s", path)
+		log.Printf("generated demo riffs: %d files in %s", len(paths), dataDir)
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	ln, err := net.Listen("tcp", addr)
@@ -153,28 +153,30 @@ func runSelftest() int {
 	if !tailOK {
 		failed = true
 	}
-	demo := generateDemoRiff()
-	demoDur := demoDuration(len(demo))
-	demoLenOK := len(demo) >= sampleRate*4 && len(demo) <= sampleRate*8
-	demoZeroOK := len(demo) > 0 && math.Abs(demo[0]) < 1e-12 && math.Abs(demo[len(demo)-1]) < 1e-12
-	demoPeak := 0.0
-	demoFinite := true
-	for _, v := range demo {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			demoFinite = false
-			continue
+	for _, variant := range demoVariants {
+		demo := generateDemoRiff(variant)
+		demoDur := demoDuration(len(demo))
+		demoLenOK := len(demo) >= sampleRate*4 && len(demo) <= sampleRate*8
+		demoZeroOK := len(demo) > 0 && math.Abs(demo[0]) < 1e-12 && math.Abs(demo[len(demo)-1]) < 1e-12
+		demoPeak := 0.0
+		demoFinite := true
+		for _, v := range demo {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				demoFinite = false
+				continue
+			}
+			if math.Abs(v) > demoPeak {
+				demoPeak = math.Abs(v)
+			}
 		}
-		if math.Abs(v) > demoPeak {
-			demoPeak = math.Abs(v)
+		demoPeakOK := math.Abs(demoPeak-0.7) <= 0.1
+		fmt.Printf("demo riff %s length=%.3fs samples=%d (4-8s) %s\n", variant.name, demoDur, len(demo), passFail(demoLenOK))
+		fmt.Printf("demo riff %s loop boundary zero-crossing %s\n", variant.name, passFail(demoZeroOK))
+		fmt.Printf("demo riff %s peak=%.4f (0.7+/-0.1) %s\n", variant.name, demoPeak, passFail(demoPeakOK))
+		fmt.Printf("demo riff %s samples finite %s\n", variant.name, passFail(demoFinite))
+		if !demoLenOK || !demoZeroOK || !demoPeakOK || !demoFinite {
+			failed = true
 		}
-	}
-	demoPeakOK := math.Abs(demoPeak-0.7) <= 0.1
-	fmt.Printf("demo riff length=%.3fs samples=%d (4-8s) %s\n", demoDur, len(demo), passFail(demoLenOK))
-	fmt.Printf("demo riff loop boundary zero-crossing %s\n", passFail(demoZeroOK))
-	fmt.Printf("demo riff peak=%.4f (0.7+/-0.1) %s\n", demoPeak, passFail(demoPeakOK))
-	fmt.Printf("demo riff samples finite %s\n", passFail(demoFinite))
-	if !demoLenOK || !demoZeroOK || !demoPeakOK || !demoFinite {
-		failed = true
 	}
 	if failed {
 		fmt.Println("SELFTEST FAILED")

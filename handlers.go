@@ -631,9 +631,17 @@ func (a *App) handleCompare(w http.ResponseWriter, r *http.Request) {
 }
 
 func demoInfo(regenerated bool, urlSuffix string) map[string]interface{} {
+	files := make([]string, len(demoVariants))
+	urls := make(map[string]string, len(demoVariants))
+	for i, v := range demoVariants {
+		files[i] = v.file
+		urls[v.name] = "/api/audio/" + v.file + urlSuffix
+	}
 	return map[string]interface{}{
-		"url":         "/api/audio/" + demoFileName + urlSuffix,
-		"name":        demoFileName,
+		"url":         "/api/audio/" + demoVariantFile("dist") + urlSuffix,
+		"urls":        urls,
+		"files":       files,
+		"name":        demoVariantFile("dist"),
 		"sampleRate":  sampleRate,
 		"channels":    1,
 		"bpm":         demoBPM,
@@ -649,12 +657,12 @@ func (a *App) handleDemoRiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	force := r.Method == http.MethodPost
-	path, generated, err := ensureDemoRiff(a.dataDir, force)
+	paths, generated, err := ensureDemoRiffs(a.dataDir, force)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	samples, _, err := readWAVMono(path)
+	samples, _, err := readWAVMono(paths[len(paths)-1])
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -663,7 +671,13 @@ func (a *App) handleDemoRiff(w http.ResponseWriter, r *http.Request) {
 	info["duration"] = demoDuration(len(samples))
 	info["samples"] = len(samples)
 	if generated || force {
-		info["url"] = "/api/audio/" + demoFileName + fmt.Sprintf("?t=%d", time.Now().UnixNano())
+		suffix := fmt.Sprintf("?t=%d", time.Now().UnixNano())
+		urls := make(map[string]string, len(demoVariants))
+		for _, v := range demoVariants {
+			urls[v.name] = "/api/audio/" + v.file + suffix
+		}
+		info["urls"] = urls
+		info["url"] = "/api/audio/" + demoVariantFile("dist") + suffix
 	}
 	writeJSON(w, http.StatusOK, info)
 }
@@ -755,12 +769,13 @@ func (a *App) handleAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file := strings.TrimPrefix(r.URL.Path, "/api/audio/")
-	if file != demoFileName && file != customName {
+	_, isDemo := demoVariantByFile(file)
+	if !isDemo && file != customName {
 		writeErr(w, http.StatusNotFound, "audio not found")
 		return
 	}
-	if file == demoFileName {
-		if _, _, err := ensureDemoRiff(a.dataDir, false); err != nil {
+	if isDemo {
+		if _, _, err := ensureDemoRiffs(a.dataDir, false); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -802,8 +817,8 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 	resp["presets"] = map[string]interface{}{"builtin": builtin, "user": user}
 	resp["bandSemantics"] = bandSemanticsNote
 	demo := demoInfo(false, "")
-	if path, _, err := ensureDemoRiff(a.dataDir, false); err == nil {
-		if samples, _, err := readWAVMono(path); err == nil {
+	if paths, _, err := ensureDemoRiffs(a.dataDir, false); err == nil && len(paths) > 0 {
+		if samples, _, err := readWAVMono(paths[len(paths)-1]); err == nil {
 			demo["duration"] = demoDuration(len(samples))
 			demo["samples"] = len(samples)
 		}

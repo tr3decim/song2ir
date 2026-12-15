@@ -14,11 +14,22 @@ const (
 	demoBPM         = 90.0
 	demoBeats       = 8
 	demoSlots       = 16
-	demoVersion     = 2
-	demoFileName    = "demo-riff.wav"
+	demoVersion     = 3
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 )
+
+type demoVariant struct {
+	name  string
+	file  string
+	drive float64
+}
+
+var demoVariants = []demoVariant{
+	{name: "clean", file: "demo-clean.wav", drive: 1.3},
+	{name: "overdrive", file: "demo-overdrive.wav", drive: 3.0},
+	{name: "dist", file: "demo-dist.wav", drive: 7.0},
+}
 
 var demoMu sync.Mutex
 
@@ -70,7 +81,7 @@ func demoTimeline() [demoSlots]demoSlot {
 	}
 }
 
-func generateDemoRiff() []float64 {
+func buildDemoRaw() []float64 {
 	total := int(math.Round(demoBeats * 60 / demoBPM * sampleRate))
 	slotSamples := total / demoSlots
 	raw := make([]float64, total)
@@ -138,6 +149,12 @@ func generateDemoRiff() []float64 {
 			raw[start+i] += v * env
 		}
 	}
+	return raw
+}
+
+func driveDemoRiff(src []float64, drive float64) []float64 {
+	total := len(src)
+	raw := append([]float64(nil), src...)
 	peakRaw := 0.0
 	for _, v := range raw {
 		if math.Abs(v) > peakRaw {
@@ -147,7 +164,6 @@ func generateDemoRiff() []float64 {
 	if peakRaw <= 0 {
 		return raw
 	}
-	drive := 7.0
 	norm := math.Tanh(drive)
 	for i, v := range raw {
 		x := v / peakRaw * 0.9
@@ -177,8 +193,33 @@ func generateDemoRiff() []float64 {
 	return raw
 }
 
-func demoRiffPath(dataDir string) string {
-	return filepath.Join(dataDir, demoFileName)
+func generateDemoRiff(v demoVariant) []float64 {
+	return driveDemoRiff(buildDemoRaw(), v.drive)
+}
+
+func demoVariantByName(name string) (demoVariant, bool) {
+	for _, v := range demoVariants {
+		if v.name == name {
+			return v, true
+		}
+	}
+	return demoVariant{}, false
+}
+
+func demoVariantByFile(file string) (demoVariant, bool) {
+	for _, v := range demoVariants {
+		if v.file == file {
+			return v, true
+		}
+	}
+	return demoVariant{}, false
+}
+
+func demoVariantFile(name string) string {
+	if v, ok := demoVariantByName(name); ok {
+		return v.file
+	}
+	return demoVariants[len(demoVariants)-1].file
 }
 
 func demoVersionPath(dataDir string) string {
@@ -197,35 +238,45 @@ func demoVersionCurrent(dataDir string) bool {
 	return strings.TrimSpace(string(b)) == strconv.Itoa(demoVersion)
 }
 
-func ensureDemoRiff(dataDir string, force bool) (string, bool, error) {
+func ensureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
 	demoMu.Lock()
 	defer demoMu.Unlock()
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	path := demoRiffPath(dataDir)
+	paths := make([]string, len(demoVariants))
+	for i, v := range demoVariants {
+		paths[i] = filepath.Join(dataDir, v.file)
+	}
 	need := force
 	if !need {
-		if st, err := os.Stat(path); err != nil || st.Size() <= 44 {
+		if !demoVersionCurrent(dataDir) {
 			need = true
-		} else if !demoVersionCurrent(dataDir) {
-			need = true
+		} else {
+			for _, p := range paths {
+				if st, err := os.Stat(p); err != nil || st.Size() <= 44 {
+					need = true
+					break
+				}
+			}
 		}
 	}
 	if !need {
-		return path, false, nil
+		return paths, false, nil
 	}
-	samples := generateDemoRiff()
-	if len(samples) < sampleRate*4 || len(samples) > sampleRate*8 {
-		return "", false, errors.New("demo riff length out of range")
-	}
-	if err := writeWAV24(samples, path); err != nil {
-		return "", false, err
+	for i, v := range demoVariants {
+		samples := generateDemoRiff(v)
+		if len(samples) < sampleRate*4 || len(samples) > sampleRate*8 {
+			return nil, false, errors.New("demo riff length out of range")
+		}
+		if err := writeWAV24(samples, paths[i]); err != nil {
+			return nil, false, err
+		}
 	}
 	if err := os.WriteFile(demoVersionPath(dataDir), []byte(strconv.Itoa(demoVersion)+"\n"), 0644); err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	return path, true, nil
+	return paths, true, nil
 }
 
 func demoDuration(samples int) float64 {
