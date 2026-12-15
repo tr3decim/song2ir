@@ -82,32 +82,32 @@ function setTone(p, markDirty) {
 }
 function buildControls() {
   const groups = [
-    { title: 'High-pass / Low-pass', controls: [
+    { title: 'High-pass / Low-pass', desc: ['Removes everything below a frequency — cuts sub-rumble and tightens the tone. Try: 80–100 Hz.', 'Removes everything above a frequency — smooths a harsh top end. Try: 10–12 kHz.'], controls: [
       { path: 'hpfHz', label: 'HPF freq', unit: 'Hz', type: 'number', min: 20, max: 1000, step: 1 },
       { path: 'hpfSlope', label: 'HPF slope', unit: 'dB/oct', type: 'select', options: [6, 12, 18, 24] },
       { path: 'lpfHz', label: 'LPF freq', unit: 'Hz', type: 'number', min: 500, max: 20000, step: 50 },
       { path: 'lpfSlope', label: 'LPF slope', unit: 'dB/oct', type: 'select', options: [6, 12, 18, 24, 36, 48] }
     ] },
-    { title: 'Low shelf', controls: [
+    { title: 'Low shelf', desc: 'Lifts or lowers ALL frequencies below a point at once. Try: −2 dB @ 160 Hz if the tone is too boomy.', controls: [
       { path: 'lowShelfFreq', label: 'Freq', unit: 'Hz', type: 'number', min: 40, max: 1000, step: 5 },
       { path: 'lowShelfGain', label: 'Gain', unit: 'dB', type: 'number', min: -24, max: 24, step: 0.1 }
     ] },
-    { title: 'Bells', bells: true },
-    { title: 'Tilt', controls: [
+    { title: 'Bells', bells: true, desc: 'Bell = boost (+) or cut (−) one tone area. Frequency = where · Gain = how much · Q = how wide. Try: cut −4 dB @ 300 Hz to remove mud, or +3 dB @ 3 kHz for bite.' },
+    { title: 'Tilt', desc: 'Pivots the whole tone in one slider: positive = brighter (more highs, less lows), negative = darker.', controls: [
       { path: 'tiltDbPerOct', label: 'Tilt', unit: 'dB/oct', type: 'number', min: -6, max: 6, step: 0.1 },
       { path: 'tiltStart', label: 'Start', unit: 'Hz', type: 'number', min: 100, max: 4000, step: 10 }
     ] },
-    { title: 'High shelf', controls: [
+    { title: 'High shelf', desc: 'Lifts or lowers ALL frequencies above a point. Try: −3 dB @ 8 kHz to tame fizz.', controls: [
       { path: 'highShelfFreq', label: 'Freq', unit: 'Hz', type: 'number', min: 1000, max: 16000, step: 100 },
       { path: 'highShelfGain', label: 'Gain', unit: 'dB', type: 'number', min: -24, max: 24, step: 0.1 }
     ] },
-    { title: 'Soft floor guard', note: 'Hard frequency edges at Low edge / High edge are intentional: the guard applies only inside that range.', controls: [
+    { title: 'Soft floor guard', desc: "Keeps the IR's response from dropping too far inside the cab's core range (300–4500 Hz). Safe to leave at defaults.", note: 'Hard frequency edges at Low edge / High edge are intentional: the guard applies only inside that range.', controls: [
       { path: 'guardThreshold', label: 'Floor', unit: 'dB', type: 'number', min: -80, max: 0, step: 1 },
       { path: 'guardLow', label: 'Low edge', unit: 'Hz', type: 'number', min: 50, max: 2000, step: 10 },
       { path: 'guardHigh', label: 'High edge', unit: 'Hz', type: 'number', min: 1000, max: 12000, step: 100 },
       { path: 'guardKnee', label: 'Knee', unit: 'dB', type: 'number', min: 0, max: 12, step: 0.5 }
     ] },
-    { title: 'Synthesis', controls: [
+    { title: 'Synthesis', desc: 'IR file settings — 500 ms length and 50 ms fade are standard for guitar cabs; change only if your loader needs it.', controls: [
       { path: 'synth.lengthMs', label: 'Length', unit: 'ms', type: 'number', min: 50, max: 680, step: 10 },
       { path: 'synth.fadeMs', label: 'Fade', unit: 'ms', type: 'number', min: 0, max: 200, step: 1 }
     ] }
@@ -124,6 +124,8 @@ function buildControls() {
     const div = document.createElement('div');
     div.className = 'tone-group';
     let html = `<h4>${g.title}</h4>`;
+    const descs = Array.isArray(g.desc) ? g.desc : (g.desc ? [g.desc] : []);
+    descs.forEach((d) => { html += `<div class="small muted">${escapeHtml(d)}</div>`; });
     if (g.note) html += `<div class="small muted guard-note" title="${escapeHtml(g.note)}">${escapeHtml(g.note)}</div>`;
     if (g.bells) {
       for (let i = 0; i < 4; i++) {
