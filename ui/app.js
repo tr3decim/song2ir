@@ -19,7 +19,7 @@ const state = {
   tone: deep(DEFAULT_TONE), synthOpts: { lengthMs: 500, fadeMs: 50 },
   shapeTimer: null, analyzeTimer: null, lastWaveBuffer: null,
   audio: {
-    ctx: null, inputGain: null, analyser: null, masterGain: null, convChain: null,
+    ctx: null, inputGain: null, analyser: null, masterGain: null, limiter: null, convChain: null,
     liveStream: null, liveNode: null, riffSource: null, riffPlaying: false,
     demoBuffer: null, customBuffer: null, sourceType: 'demo', monitorOn: false,
     irDirty: true, irToken: 0, playToken: 0, liveTimer: null, inputData: null, deviceId: ''
@@ -608,8 +608,15 @@ function ensureAudio() {
     state.audio.analyser.smoothingTimeConstant = 0.82;
     state.audio.masterGain = ctx.createGain();
     state.audio.masterGain.gain.value = Number($('masterVolume').value);
+    state.audio.limiter = ctx.createDynamicsCompressor();
+    state.audio.limiter.threshold.value = -1;
+    state.audio.limiter.knee.value = 0;
+    state.audio.limiter.ratio.value = 20;
+    state.audio.limiter.attack.value = 0.003;
+    state.audio.limiter.release.value = 0.25;
     state.audio.inputGain.connect(state.audio.analyser);
-    state.audio.masterGain.connect(ctx.destination);
+    state.audio.masterGain.connect(state.audio.limiter);
+    state.audio.limiter.connect(ctx.destination);
     state.audio.inputData = new Uint8Array(state.audio.analyser.frequencyBinCount);
   }
   return state.audio.ctx;
@@ -629,22 +636,45 @@ async function loadBufferFromURL(url) {
   if (!res.ok) throw new Error('audio fetch failed ' + res.status);
   return decodeArrayBuffer(await res.arrayBuffer());
 }
-function irCompGain(buffer) {
+function bufferRms(buffer) {
+  if (!buffer) return 0;
   let sum = 0, n = 0;
   for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
     const data = buffer.getChannelData(ch);
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
     n += data.length;
   }
-  if (!n) return 1;
-  const rms = Math.sqrt(sum / n);
-  if (!(rms > 1e-9)) return 1;
-  return Math.max(0.25, Math.min(200, 1 / rms));
+  if (!n) return 0;
+  return Math.sqrt(sum / n);
+}
+function currentSourceRms() {
+  const a = state.audio;
+  if (a.sourceType === 'live') return 0.1;
+  const buffer = a.sourceType === 'custom' ? a.customBuffer : a.demoBuffer;
+  return bufferRms(buffer);
+}
+function previewCompGain(irBuffer) {
+  const targetRms = 0.2;
+  const srcRms = currentSourceRms();
+  const irRms = bufferRms(irBuffer);
+  if (!(srcRms > 1e-9) || !(irRms > 1e-9)) return 1;
+  return Math.max(0.02, Math.min(1000, targetRms / (srcRms * irRms)));
+}
+function refreshCompGain() {
+  const a = state.audio;
+  if (!a.convChain || !a.convChain.buffer) return;
+  const comp = previewCompGain(a.convChain.buffer);
+  a.convChain.comp = comp;
+  if (!a.ctx) return;
+  const t = a.ctx.currentTime;
+  a.convChain.gain.gain.cancelScheduledValues(t);
+  a.convChain.gain.gain.setValueAtTime(a.convChain.gain.gain.value, t);
+  a.convChain.gain.gain.linearRampToValueAtTime(comp, t + 0.03);
 }
 function applyIRBuffer(buffer, immediate) {
   const a = state.audio;
   const ctx = ensureAudio();
-  const comp = irCompGain(buffer);
+  const comp = previewCompGain(buffer);
   const newConv = ctx.createConvolver();
   newConv.normalize = false;
   newConv.buffer = buffer;
@@ -669,7 +699,7 @@ function applyIRBuffer(buffer, immediate) {
       try { old.gain.disconnect(); } catch (e) {}
     }, 190);
   }
-  a.convChain = { conv: newConv, gain: newGain, comp };
+  a.convChain = { conv: newConv, gain: newGain, comp, buffer };
 }
 async function fetchLiveIR(immediate) {
   if (!state.project || !state.spectrum) throw new Error('no spectrum');
@@ -713,6 +743,7 @@ async function loadDemoBuffer(forceRegen) {
   const info = await api('/api/demo-riff', { method: forceRegen ? 'POST' : 'GET' });
   const buf = await loadBufferFromURL(info.url);
   state.audio.demoBuffer = buf;
+  refreshCompGain();
   $('demoInfo').textContent = `${Number(info.duration || buf.duration || 0).toFixed(2)}s · ${info.bpm || 90} BPM · E1/E2 palm-mute chug · loop`;
   return buf;
 }
@@ -733,6 +764,7 @@ async function uploadCustomFile(file) {
     fd.append('file', file, file.name);
     const resp = await api('/api/demo-file', { method: 'POST', body: fd });
     state.audio.customBuffer = await loadBufferFromURL(resp.url);
+    refreshCompGain();
     $('customInfo').textContent = `${resp.name} · ${Number(resp.duration || 0).toFixed(2)}s · 48 kHz mono · loop`;
     $('previewSource').value = 'custom';
     onSourceChange();
@@ -816,6 +848,7 @@ function onSourceChange() {
   if (state.audio.monitorOn && val !== 'live') disableMonitor();
   state.audio.sourceType = val;
   updatePreviewBlocks();
+  refreshCompGain();
   if (val === 'demo' && !state.audio.demoBuffer) {
     loadDemoBuffer(false).catch((e) => { $('demoInfo').textContent = 'demo load error: ' + e.message; });
   }
