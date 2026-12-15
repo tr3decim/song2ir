@@ -1,6 +1,9 @@
 const $ = (id) => document.getElementById(id);
 const deep = (o) => JSON.parse(JSON.stringify(o));
 const UI_VERSION = '2026-12-15.2';
+const RIFF_TONES = ['clean', 'overdrive', 'dist'];
+const RIFF_TONE_LABELS = { clean: 'clean', overdrive: 'overdriven', dist: 'distorted' };
+const PREVIEW_TARGET_RMS = 0.126;
 const DEFAULT_TONE = {
   hpfHz: 70, hpfSlope: 12, lpfHz: 10500, lpfSlope: 24,
   lowShelfFreq: 160, lowShelfGain: 0,
@@ -23,7 +26,7 @@ const state = {
     ctx: null, inputGain: null, analyser: null, masterGain: null, limiter: null, convChain: null,
     liveStream: null, liveNode: null, riffSource: null, riffPlaying: false,
     demoBuffer: null, customBuffer: null, sourceType: 'demo', monitorOn: false,
-    irDirty: true, irToken: 0, playToken: 0, liveTimer: null, inputData: null, deviceId: ''
+    irDirty: true, irToken: 0, playToken: 0, compToken: 0, liveTimer: null, inputData: null, deviceId: ''
   }
 };
 function toast(msg, isErr) {
@@ -648,40 +651,103 @@ function bufferRms(buffer) {
   if (!n) return 0;
   return Math.sqrt(sum / n);
 }
-function currentSourceRms() {
+function currentSourceBuffer() {
   const a = state.audio;
-  if (a.sourceType === 'live') return 0.1;
-  const buffer = a.sourceType === 'custom' ? a.customBuffer : a.demoBuffer;
-  return bufferRms(buffer);
+  if (a.sourceType === 'live') return null;
+  return a.sourceType === 'custom' ? a.customBuffer : a.demoBuffer;
 }
-function previewCompGain(irBuffer) {
-  const targetRms = 0.126;
-  const srcRms = currentSourceRms();
-  const irRms = bufferRms(irBuffer);
+let compBufferId = 0;
+const compBufferIds = new WeakMap();
+const compCache = new Map();
+function compBufferKey(buf) {
+  if (!buf) return '0';
+  if (!compBufferIds.has(buf)) compBufferIds.set(buf, ++compBufferId);
+  return String(compBufferIds.get(buf));
+}
+function fallbackCompGain(srcRms, irRms) {
   if (!(srcRms > 1e-9) || !(irRms > 1e-9)) return 1;
-  return Math.max(0.02, Math.min(1000, targetRms / (srcRms * irRms)));
+  return Math.max(0.02, Math.min(1000, PREVIEW_TARGET_RMS / (srcRms * irRms)));
 }
-function refreshCompGain() {
+function clampComp(comp) {
+  if (!(comp > 0) || !isFinite(comp)) return 1;
+  return Math.max(0.02, Math.min(1000, comp));
+}
+async function measureCompGain(srcBuffer, irBuffer) {
+  if (!srcBuffer || !irBuffer) return 1;
+  const key = compBufferKey(srcBuffer) + ':' + compBufferKey(irBuffer);
+  if (compCache.has(key)) return compCache.get(key);
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Offline) {
+    const comp = fallbackCompGain(bufferRms(srcBuffer), bufferRms(irBuffer));
+    compCache.set(key, comp);
+    return comp;
+  }
+  try {
+    const rate = 48000;
+    const length = Math.max(1, Math.floor(rate * 1.5));
+    const offline = new Offline(1, length, rate);
+    const conv = offline.createConvolver();
+    conv.normalize = false;
+    conv.buffer = irBuffer;
+    const src = offline.createBufferSource();
+    src.buffer = srcBuffer;
+    src.loop = true;
+    src.connect(conv);
+    conv.connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+    const measured = bufferRms(rendered);
+    if (!(measured > 1e-9)) {
+      compCache.set(key, 1);
+      return 1;
+    }
+    const comp = clampComp(PREVIEW_TARGET_RMS / measured);
+    compCache.set(key, comp);
+    return comp;
+  } catch (e) {
+    const comp = fallbackCompGain(bufferRms(srcBuffer), bufferRms(irBuffer));
+    compCache.set(key, comp);
+    return comp;
+  }
+}
+function setConvComp(chain, comp) {
   const a = state.audio;
-  if (!a.convChain || !a.convChain.buffer) return;
-  const comp = previewCompGain(a.convChain.buffer);
-  a.convChain.comp = comp;
+  chain.comp = comp;
   if (!a.ctx) return;
   const t = a.ctx.currentTime;
-  a.convChain.gain.gain.cancelScheduledValues(t);
-  a.convChain.gain.gain.setValueAtTime(a.convChain.gain.gain.value, t);
-  a.convChain.gain.gain.linearRampToValueAtTime(comp, t + 0.03);
+  const g = chain.gain.gain;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(comp, t + 0.03);
+}
+async function refreshCompGain() {
+  const a = state.audio;
+  if (!a.convChain || !a.convChain.buffer) return;
+  const chain = a.convChain;
+  const token = ++a.compToken;
+  const src = currentSourceBuffer();
+  if (!src) {
+    if (a.sourceType !== 'live') return;
+    const irRms = bufferRms(chain.buffer);
+    const comp = fallbackCompGain(0.1, irRms);
+    if (token === a.compToken && a.convChain === chain) setConvComp(chain, comp);
+    return;
+  }
+  const comp = await measureCompGain(src, chain.buffer);
+  if (token !== a.compToken || a.convChain !== chain) return;
+  setConvComp(chain, comp);
 }
 function applyIRBuffer(buffer, immediate) {
   const a = state.audio;
   const ctx = ensureAudio();
-  const comp = previewCompGain(buffer);
   const newConv = ctx.createConvolver();
   newConv.normalize = false;
   newConv.buffer = buffer;
   const newGain = ctx.createGain();
   const hasOld = !!a.convChain;
-  newGain.gain.value = (immediate || !hasOld) ? comp : 0;
+  const prevComp = hasOld ? a.convChain.comp : 1;
+  const startComp = clampComp(prevComp);
+  newGain.gain.value = (immediate || !hasOld) ? startComp : 0;
   a.inputGain.connect(newConv);
   newConv.connect(newGain);
   newGain.connect(a.masterGain);
@@ -690,7 +756,7 @@ function applyIRBuffer(buffer, immediate) {
     const t = ctx.currentTime;
     newGain.gain.cancelScheduledValues(t);
     newGain.gain.setValueAtTime(0, t);
-    newGain.gain.linearRampToValueAtTime(comp, t + 0.06);
+    newGain.gain.linearRampToValueAtTime(startComp, t + 0.06);
     old.gain.gain.cancelScheduledValues(t);
     old.gain.gain.setValueAtTime(old.gain.gain.value, t);
     old.gain.gain.linearRampToValueAtTime(0, t + 0.06);
@@ -700,7 +766,8 @@ function applyIRBuffer(buffer, immediate) {
       try { old.gain.disconnect(); } catch (e) {}
     }, 190);
   }
-  a.convChain = { conv: newConv, gain: newGain, comp, buffer };
+  a.convChain = { conv: newConv, gain: newGain, comp: startComp, buffer };
+  refreshCompGain();
 }
 async function fetchLiveIR(immediate) {
   if (!state.project || !state.spectrum) throw new Error('no spectrum');
@@ -740,9 +807,23 @@ async function ensureCurrentIR() {
     await fetchLiveIR(!state.audio.convChain);
   }
 }
+function syncRiffToneOptions() {
+  const el = $('riffTone');
+  if (!el) return;
+  const cur = el.value;
+  el.innerHTML = '';
+  RIFF_TONES.forEach((t) => {
+    const o = document.createElement('option');
+    o.value = t;
+    o.textContent = RIFF_TONE_LABELS[t] || t;
+    el.appendChild(o);
+  });
+  el.value = RIFF_TONES.includes(cur) ? cur : RIFF_TONES[RIFF_TONES.length - 1];
+}
 function currentRiffTone() {
   const el = $('riffTone');
-  return (el && el.value) || 'dist';
+  const v = el && el.value;
+  return RIFF_TONES.includes(v) ? v : RIFF_TONES[RIFF_TONES.length - 1];
 }
 async function loadDemoBuffer(forceRegen) {
   const tone = currentRiffTone();
@@ -750,7 +831,7 @@ async function loadDemoBuffer(forceRegen) {
   const url = (info.urls && info.urls[tone]) || `/api/audio/demo-${tone}.wav${forceRegen ? '?t=' + Date.now() : ''}`;
   const buf = await loadBufferFromURL(url);
   state.audio.demoBuffer = buf;
-  refreshCompGain();
+  await refreshCompGain();
   $('demoInfo').textContent = `${Number(info.duration || buf.duration || 0).toFixed(2)}s · ${info.bpm || 90} BPM · chugs + open strings · clean / overdriven / distorted · loop`;
   return buf;
 }
@@ -1046,6 +1127,7 @@ function bindEvents() {
 function init() {
   const uv = $('uiVersion');
   if (uv) uv.textContent = 'ui ' + UI_VERSION;
+  syncRiffToneOptions();
   buildControls();
   renderPresets();
   bindEvents();
