@@ -14,7 +14,7 @@ const (
 	demoBPM         = 90.0
 	demoBeats       = 8
 	demoSlots       = 16
-	demoVersion     = 7
+	demoVersion     = 8
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 )
@@ -41,6 +41,7 @@ const (
 	ksVelMin         = 0.8
 	ksVelMax         = 1.25
 	ksOpenReleaseSec = 0.25
+	ksChugTailFade   = 1200
 )
 
 type demoVariant struct {
@@ -65,14 +66,13 @@ type demoSlot struct {
 }
 
 func demoTimeline() [demoSlots]demoSlot {
-	e1 := 41.2034
 	e2 := 82.4069
 	a2 := 110.0
 	d3 := 146.8324
 	g3 := 195.9977
 	b3 := 246.9417
 	chug := func(accent bool) demoSlot {
-		return demoSlot{root: e1, accent: accent}
+		return demoSlot{root: e2, accent: accent}
 	}
 	open := func(root float64) demoSlot {
 		return demoSlot{open: true, root: root}
@@ -273,7 +273,7 @@ func buildDemoRaw() []float64 {
 			combK := rng.rangeF(ksPickKMin, ksPickKMax)
 			f := p.f * math.Pow(2, cents/1200)
 			seed := uint64(slot+1)*1000003 + uint64(pi)*7919 + 0x9e3779b97f4a7c15
-			ksAdd(raw, onset, dur, f, damping, burstLP, p.w*vel, combK, seed, 240)
+			ksAdd(raw, onset, dur, f, damping, burstLP, p.w*vel, combK, seed, ksChugTailFade)
 		}
 	}
 	return raw
