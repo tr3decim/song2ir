@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — a synthesized, loopable palm-mute chug pattern (no instrument needed)
+   - **Demo riff (built-in)** — a synthesized, loopable E-minor riff with palm-mute chugs and open ringing strings (no instrument needed)
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -136,7 +136,8 @@ Notes:
 
 ```text
 ~/song2ir-data/
-  demo-riff.wav            built-in preview riff (generated on first run)
+  demo-riff.wav            built-in preview riff (generated on first run, regenerated when outdated)
+  demo-riff.ver            built-in riff version marker
   demo-custom.wav          user-provided preview source
   presets.json             user presets
   presets.builtin.json     built-in presets (regenerated if missing/invalid)
@@ -163,7 +164,7 @@ GET  /api/presets         -> {builtin, user}
 POST /api/presets         {name, params}
 GET  /api/compare         ?project=<id>&files=a.wav,b.wav
 GET  /api/state           active project, spectrum, history, presets, demo info
-GET  /api/demo-riff       regenerate if missing
+GET  /api/demo-riff       regenerate if missing or outdated
 POST /api/demo-riff       force regenerate
 POST /api/demo-file       multipart custom preview source, max 512 MB
 GET  /api/audio/:file     demo-riff.wav or demo-custom.wav

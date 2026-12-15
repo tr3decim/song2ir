@@ -5,15 +5,19 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 )
 
 const (
-	demoBPM      = 90.0
-	demoBeats    = 8
-	demoSlots    = 16
-	demoFileName = "demo-riff.wav"
-	customName   = "demo-custom.wav"
+	demoBPM         = 90.0
+	demoBeats       = 8
+	demoSlots       = 16
+	demoVersion     = 2
+	demoFileName    = "demo-riff.wav"
+	demoVersionFile = "demo-riff.ver"
+	customName      = "demo-custom.wav"
 )
 
 var demoMu sync.Mutex
@@ -26,42 +30,101 @@ func sawPair(freq float64, t float64, cents float64) float64 {
 	return (2*pu - 1 + 2*pd - 1) * 0.5
 }
 
+type demoSlot struct {
+	open   bool
+	accent bool
+	root   float64
+	tau    float64
+}
+
+func demoTimeline() [demoSlots]demoSlot {
+	e1 := 41.2034
+	e2 := 82.4069
+	a2 := 110.0
+	d3 := 146.8324
+	g3 := 195.9977
+	b3 := 246.9417
+	chug := func(accent bool, tau float64) demoSlot {
+		return demoSlot{root: e1, accent: accent, tau: tau}
+	}
+	open := func(root, tau float64) demoSlot {
+		return demoSlot{open: true, root: root, tau: tau}
+	}
+	return [demoSlots]demoSlot{
+		open(e2, 0.60),
+		chug(false, 0.070),
+		chug(false, 0.070),
+		chug(false, 0.070),
+		open(a2, 0.55),
+		chug(false, 0.070),
+		chug(false, 0.070),
+		chug(true, 0.165),
+		open(g3, 0.50),
+		chug(false, 0.070),
+		chug(false, 0.070),
+		open(d3, 0.55),
+		chug(true, 0.165),
+		chug(false, 0.070),
+		open(b3, 0.45),
+		chug(true, 0.165),
+	}
+}
+
 func generateDemoRiff() []float64 {
 	total := int(math.Round(demoBeats * 60 / demoBPM * sampleRate))
 	slotSamples := total / demoSlots
-	e1 := 41.2034
-	e2 := 82.4069
-	roots := [demoSlots]float64{e1, e1, e1, e1, e2, e1, e1, e1, e1, e1, e1, e1, e2, e1, e1, e1}
 	raw := make([]float64, total)
 	attack := int(0.003 * sampleRate)
 	gap := int(0.010 * sampleRate)
+	release := int(0.050 * sampleRate)
+	timeline := demoTimeline()
 	for slot := 0; slot < demoSlots; slot++ {
-		accent := slot%4 == 0
-		root := roots[slot]
+		ev := timeline[slot]
 		start := slot * slotSamples
-		dur := slotSamples - gap
-		if start+dur > total {
-			dur = total - start
+		if start >= total {
+			break
 		}
 		parts := []struct {
 			f float64
 			w float64
 		}{
-			{root, 1.0},
-			{root * 1.498307, 0.62},
-			{root * 2, 0.5},
+			{ev.root, 1.0},
+			{ev.root * 1.498307, 0.55},
+			{ev.root * 2, 0.32},
 		}
-		if !accent {
+		if ev.open {
+			dur := total - start
+			for i := 0; i < dur; i++ {
+				t := float64(i) / sampleRate
+				env := math.Exp(-t / ev.tau)
+				if i < attack {
+					env *= float64(i) / float64(attack)
+				}
+				if dur-i < release {
+					env *= float64(dur-i) / float64(release)
+				}
+				v := 0.0
+				for _, p := range parts {
+					v += p.w * sawPair(p.f, t, 9)
+				}
+				raw[start+i] += v * env * 0.9
+			}
+			continue
+		}
+		dur := slotSamples - gap
+		if start+dur > total {
+			dur = total - start
+		}
+		if ev.accent {
+			parts[1].w = 0.62
+			parts[2].w = 0.5
+		} else {
 			parts[1].w = 0.32
 			parts[2].w = 0.22
 		}
-		tau := 0.070
-		if accent {
-			tau = 0.165
-		}
 		for i := 0; i < dur; i++ {
 			t := float64(i) / sampleRate
-			env := math.Exp(-t / tau)
+			env := math.Exp(-t / ev.tau)
 			if i < attack {
 				env *= float64(i) / float64(attack)
 			}
@@ -118,8 +181,20 @@ func demoRiffPath(dataDir string) string {
 	return filepath.Join(dataDir, demoFileName)
 }
 
+func demoVersionPath(dataDir string) string {
+	return filepath.Join(dataDir, demoVersionFile)
+}
+
 func demoCustomPath(dataDir string) string {
 	return filepath.Join(dataDir, customName)
+}
+
+func demoVersionCurrent(dataDir string) bool {
+	b, err := os.ReadFile(demoVersionPath(dataDir))
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(b)) == strconv.Itoa(demoVersion)
 }
 
 func ensureDemoRiff(dataDir string, force bool) (string, bool, error) {
@@ -129,16 +204,25 @@ func ensureDemoRiff(dataDir string, force bool) (string, bool, error) {
 		return "", false, err
 	}
 	path := demoRiffPath(dataDir)
-	if !force {
-		if st, err := os.Stat(path); err == nil && st.Size() > 44 {
-			return path, false, nil
+	need := force
+	if !need {
+		if st, err := os.Stat(path); err != nil || st.Size() <= 44 {
+			need = true
+		} else if !demoVersionCurrent(dataDir) {
+			need = true
 		}
+	}
+	if !need {
+		return path, false, nil
 	}
 	samples := generateDemoRiff()
 	if len(samples) < sampleRate*4 || len(samples) > sampleRate*8 {
 		return "", false, errors.New("demo riff length out of range")
 	}
 	if err := writeWAV24(samples, path); err != nil {
+		return "", false, err
+	}
+	if err := os.WriteFile(demoVersionPath(dataDir), []byte(strconv.Itoa(demoVersion)+"\n"), 0644); err != nil {
 		return "", false, err
 	}
 	return path, true, nil
