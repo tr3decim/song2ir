@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean guitar take), overdrive (the clean take through a moderate soft-clip drive, tanh ×3), distorted (the clean take through a high-gain cascade, tanh ×8 → ×4 with a 75 Hz pre-highpass); no synthesized strings
+   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean guitar take), overdrive (the distortion guitar take, as recorded), distorted (the distortion take pushed through an additional soft-clip overdrive, tanh ×3); no synthesized strings
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -137,8 +137,8 @@ Notes:
 ```text
 ~/song2ir-data/
   demo-clean.wav           embedded clean guitar take (written to data dir on first run, rewritten when outdated)
-  demo-overdrive.wav       embedded clean take through moderate soft-clip drive
-  demo-dist.wav            embedded clean take through high-gain cascade
+  demo-overdrive.wav       embedded distortion take, as recorded
+  demo-dist.wav            embedded distortion take + additional soft-clip overdrive
   demo-riff.ver            built-in riff version marker
   demo-custom.wav          user-provided preview source
   presets.json             user presets

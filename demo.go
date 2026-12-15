@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	demoVersion     = 10
+	demoVersion     = 11
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 )
