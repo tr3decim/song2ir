@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	demoVersion       = 13
+	demoVersion       = 14
 	demoVersionFile   = "demo-riff.ver"
 	customName        = "demo-custom.wav"
 	demoCleanAsset    = "assets/demo-clean.wav"
@@ -20,7 +20,7 @@ const (
 
 var (
 	odExtraPreGain   = 1.5
-	distExtraPreGain = 3.5
+	distExtraPreGain = 10.0
 )
 
 type demoVariant struct {
