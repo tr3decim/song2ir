@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"crypto/sha1"
@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"song2ir/internal/core"
 )
 
 type IRFile struct {
@@ -19,7 +21,7 @@ type IRFile struct {
 	ModTime string `json:"modTime"`
 }
 
-func expandHome(p string) string {
+func ExpandHome(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, "~\\") {
 		home, err := os.UserHomeDir()
 		if err == nil {
@@ -62,7 +64,7 @@ func writeFileAtomic(dir, pattern, target string, data []byte, perm os.FileMode)
 	return nil
 }
 
-func defaultDataDir() string {
+func DefaultDataDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return "song2ir-data"
@@ -100,7 +102,7 @@ func shortHash(s string) string {
 }
 
 func projectIDForPath(path string) (string, string, error) {
-	abs, err := filepath.Abs(expandHome(path))
+	abs, err := filepath.Abs(ExpandHome(path))
 	if err != nil {
 		return "", "", err
 	}
@@ -139,7 +141,7 @@ func (a *App) ensureProject(id string) (string, error) {
 	return dir, nil
 }
 
-func (a *App) writeSpectrum(id string, spec *Spectrum) error {
+func (a *App) writeSpectrum(id string, spec *core.Spectrum) error {
 	if _, err := a.ensureProject(id); err != nil {
 		return err
 	}
@@ -150,20 +152,20 @@ func (a *App) writeSpectrum(id string, spec *Spectrum) error {
 	return writeFileAtomic(a.projectDir(id), "spectrum-*.tmp", a.spectrumPath(id), raw, 0644)
 }
 
-func (a *App) readSpectrum(id string) (*Spectrum, error) {
+func (a *App) readSpectrum(id string) (*core.Spectrum, error) {
 	raw, err := os.ReadFile(a.spectrumPath(id))
 	if err != nil {
 		return nil, err
 	}
-	var spec Spectrum
+	var spec core.Spectrum
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		return nil, err
 	}
-	if len(spec.Bands) != bandCount {
+	if len(spec.Bands) != core.BandCount {
 		return nil, errors.New("invalid spectrum band count")
 	}
-	if len(spec.Centers) != bandCount {
-		spec.Centers = bandCenters(bandEdges())
+	if len(spec.Centers) != core.BandCount {
+		spec.Centers = core.BandCenters(core.BandEdges())
 	}
 	return &spec, nil
 }
@@ -209,7 +211,7 @@ func (a *App) userPresetsPath() string {
 	return filepath.Join(a.dataDir, "presets.json")
 }
 
-func (a *App) ensureBuiltinPresets() error {
+func (a *App) EnsureBuiltinPresets() error {
 	if err := os.MkdirAll(a.dataDir, 0755); err != nil {
 		return err
 	}
@@ -217,7 +219,7 @@ func (a *App) ensureBuiltinPresets() error {
 	valid := false
 	if st, err := os.Stat(path); err == nil && st.Size() > 2 {
 		if raw, err := os.ReadFile(path); err == nil {
-			var out []Preset
+			var out []core.Preset
 			if err := json.Unmarshal(raw, &out); err == nil && len(out) > 0 {
 				valid = true
 			}
@@ -226,57 +228,57 @@ func (a *App) ensureBuiltinPresets() error {
 	if valid {
 		return nil
 	}
-	raw, err := json.MarshalIndent(builtinPresets(), "", "  ")
+	raw, err := json.MarshalIndent(core.BuiltinPresets(), "", "  ")
 	if err != nil {
 		return err
 	}
 	return writeFileAtomic(a.dataDir, "builtin-*.tmp", path, raw, 0644)
 }
 
-func (a *App) loadBuiltinPresets() ([]Preset, error) {
-	if err := a.ensureBuiltinPresets(); err != nil {
+func (a *App) loadBuiltinPresets() ([]core.Preset, error) {
+	if err := a.EnsureBuiltinPresets(); err != nil {
 		return nil, err
 	}
 	raw, err := os.ReadFile(a.builtinPresetsPath())
 	if err != nil {
 		return nil, err
 	}
-	var out []Preset
+	var out []core.Preset
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
 	}
 	for i := range out {
-		out[i].Params = normalizeTone(out[i].Params)
+		out[i].Params = core.NormalizeTone(out[i].Params)
 	}
 	return out, nil
 }
 
-func (a *App) loadUserPresets() ([]Preset, error) {
+func (a *App) loadUserPresets() ([]core.Preset, error) {
 	raw, err := os.ReadFile(a.userPresetsPath())
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []Preset{}, nil
+			return []core.Preset{}, nil
 		}
 		return nil, err
 	}
-	var out []Preset
+	var out []core.Preset
 	if err := json.Unmarshal(raw, &out); err != nil {
 		path := a.userPresetsPath()
 		corrupt := path + ".corrupt"
 		os.Remove(corrupt)
 		os.Rename(path, corrupt)
-		return []Preset{}, nil
+		return []core.Preset{}, nil
 	}
 	if out == nil {
-		out = []Preset{}
+		out = []core.Preset{}
 	}
 	for i := range out {
-		out[i].Params = normalizeTone(out[i].Params)
+		out[i].Params = core.NormalizeTone(out[i].Params)
 	}
 	return out, nil
 }
 
-func (a *App) saveUserPreset(name string, params ToneParams) error {
+func (a *App) saveUserPreset(name string, params core.ToneParams) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return errors.New("preset name is required")
@@ -290,17 +292,17 @@ func (a *App) saveUserPreset(name string, params ToneParams) error {
 	if err != nil {
 		return err
 	}
-	params = normalizeTone(params)
+	params = core.NormalizeTone(params)
 	found := false
 	for i := range presets {
 		if strings.EqualFold(presets[i].Name, name) {
-			presets[i] = Preset{Name: name, Params: params}
+			presets[i] = core.Preset{Name: name, Params: params}
 			found = true
 			break
 		}
 	}
 	if !found {
-		presets = append(presets, Preset{Name: name, Params: params})
+		presets = append(presets, core.Preset{Name: name, Params: params})
 	}
 	raw, err := json.MarshalIndent(presets, "", "  ")
 	if err != nil {
@@ -309,7 +311,7 @@ func (a *App) saveUserPreset(name string, params ToneParams) error {
 	return writeFileAtomic(a.dataDir, "presets-*.tmp", a.userPresetsPath(), raw, 0644)
 }
 
-func (a *App) resolveProjectName(name string) (string, error) {
+func (a *App) ResolveProjectName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", errors.New("project name is required")

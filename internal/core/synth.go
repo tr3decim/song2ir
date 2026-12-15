@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"errors"
@@ -14,8 +14,8 @@ type SynthVerification struct {
 	PeakDB          float64 `json:"peakDb"`
 }
 
-func minPhaseImpulse(logmag []float64, n int) []float64 {
-	plan := newFFT(n)
+func MinPhaseImpulse(logmag []float64, n int) []float64 {
+	plan := NewFFT(n)
 	half := n / 2
 	spec := make([]complex128, n)
 	spec[0] = complex(logmag[0], 0)
@@ -25,20 +25,20 @@ func minPhaseImpulse(logmag []float64, n int) []float64 {
 		spec[n-k] = v
 	}
 	spec[half] = complex(logmag[half], 0)
-	plan.inverse(spec)
+	plan.Inverse(spec)
 	cmin := make([]complex128, n)
 	cmin[0] = complex(real(spec[0]), 0)
 	for k := 1; k < half; k++ {
 		cmin[k] = complex(2*real(spec[k]), 0)
 	}
 	cmin[half] = complex(real(spec[half]), 0)
-	plan.forward(cmin)
+	plan.Forward(cmin)
 	for k := 0; k < n; k++ {
 		re := math.Exp(real(cmin[k]))
 		im := imag(cmin[k])
 		cmin[k] = complex(re*math.Cos(im), re*math.Sin(im))
 	}
-	plan.inverse(cmin)
+	plan.Inverse(cmin)
 	out := make([]float64, n)
 	for i := 0; i < n; i++ {
 		out[i] = real(cmin[i])
@@ -47,25 +47,25 @@ func minPhaseImpulse(logmag []float64, n int) []float64 {
 }
 
 func synthesizeFullImpulse(spectrum []float64, centers []float64, p ToneParams) ([]float64, error) {
-	if len(spectrum) != bandCount {
+	if len(spectrum) != BandCount {
 		return nil, errors.New("spectrum band count mismatch")
 	}
-	n := synthFFT
+	n := SynthFFT
 	logmag := shapeLogMag(spectrum, centers, p, n)
-	return minPhaseImpulse(logmag, n), nil
+	return MinPhaseImpulse(logmag, n), nil
 }
 
-func synthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs, fadeMs float64) ([]float64, SynthVerification, error) {
-	if len(spectrum) != bandCount {
+func SynthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs, fadeMs float64) ([]float64, SynthVerification, error) {
+	if len(spectrum) != BandCount {
 		return nil, SynthVerification{}, errors.New("spectrum band count mismatch")
 	}
 	if lengthMs <= 0 {
-		lengthMs = defaultLengthMs
+		lengthMs = DefaultLengthMs
 	}
 	if fadeMs < 0 {
-		fadeMs = defaultFadeMs
+		fadeMs = DefaultFadeMs
 	}
-	n := synthFFT
+	n := SynthFFT
 	full, err := synthesizeFullImpulse(spectrum, centers, p)
 	if err != nil {
 		return nil, SynthVerification{}, err
@@ -75,7 +75,7 @@ func synthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs,
 		total += s * s
 	}
 	after := 0.0
-	cut50 := sampleRate / 20
+	cut50 := SampleRate / 20
 	for i := cut50; i < n; i++ {
 		after += full[i] * full[i]
 	}
@@ -83,7 +83,7 @@ func synthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs,
 	if total > 0 {
 		ratio = after / total
 	}
-	lengthSamples := int(math.Round(lengthMs / 1000 * sampleRate))
+	lengthSamples := int(math.Round(lengthMs / 1000 * SampleRate))
 	if lengthSamples < 1 {
 		lengthSamples = 1
 	}
@@ -92,7 +92,7 @@ func synthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs,
 	}
 	out := make([]float64, lengthSamples)
 	copy(out, full[:lengthSamples])
-	fadeSamples := int(math.Round(fadeMs / 1000 * sampleRate))
+	fadeSamples := int(math.Round(fadeMs / 1000 * SampleRate))
 	if fadeSamples < 0 {
 		fadeSamples = 0
 	}
@@ -123,7 +123,7 @@ func synthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs,
 	if peak <= 0 || math.IsNaN(peak) || math.IsInf(peak, 0) {
 		return nil, SynthVerification{}, errors.New("synth produced invalid impulse")
 	}
-	target := math.Pow(10, peakTargetDB/20)
+	target := math.Pow(10, PeakTargetDB/20)
 	gain := target / peak
 	for i := range out {
 		out[i] *= gain
@@ -134,7 +134,7 @@ func synthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs,
 		EnergyAfter50ms: ratio,
 		LengthSamples:   len(out),
 		FadeSamples:     fadeSamples,
-		PeakDB:          peakTargetDB,
+		PeakDB:          PeakTargetDB,
 	}
 	return out, ver, nil
 }
@@ -144,7 +144,7 @@ func applyRoomTail(out []float64, d float64, capSamples int) []float64 {
 		return out
 	}
 	tailMs := 20 + 60*d
-	tailLen := int(math.Round(tailMs / 1000 * float64(sampleRate)))
+	tailLen := int(math.Round(tailMs / 1000 * float64(SampleRate)))
 	if tailLen < 1 {
 		tailLen = 1
 	}
@@ -169,7 +169,7 @@ func applyRoomTail(out []float64, d float64, capSamples int) []float64 {
 	for i := range noise {
 		noise[i] *= math.Exp(-6 * float64(i) / denom)
 	}
-	fadeLen := int(0.005 * float64(sampleRate))
+	fadeLen := int(0.005 * float64(SampleRate))
 	if fadeLen > tailLen/4 {
 		fadeLen = tailLen / 4
 	}

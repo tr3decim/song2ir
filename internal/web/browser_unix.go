@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package web
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-func openBrowser(url string) (string, error) {
+func OpenBrowser(url string) (string, error) {
 	candidates := []string{"firefox", "google-chrome-stable", "google-chrome", "chromium", "yandex-browser"}
 	for _, name := range candidates {
 		p, err := exec.LookPath(name)

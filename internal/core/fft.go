@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"math"
@@ -11,7 +11,7 @@ type fftPlan struct {
 	roots []complex128
 }
 
-func newFFT(n int) *fftPlan {
+func NewFFT(n int) *fftPlan {
 	p := &fftPlan{n: n, rev: make([]int, n), roots: make([]complex128, n/2)}
 	bits := 0
 	for (1 << bits) < n {
@@ -65,21 +65,21 @@ func (p *fftPlan) transform(a []complex128, inverse bool) {
 	}
 }
 
-func (p *fftPlan) forward(a []complex128) {
+func (p *fftPlan) Forward(a []complex128) {
 	p.transform(a, false)
 }
 
-func (p *fftPlan) inverse(a []complex128) {
+func (p *fftPlan) Inverse(a []complex128) {
 	p.transform(a, true)
 }
 
-func realFFTMag(plan *fftPlan, samples []float64) []float64 {
+func RealFFTMag(plan *fftPlan, samples []float64) []float64 {
 	n := plan.n
 	a := make([]complex128, n)
 	for i := 0; i < n && i < len(samples); i++ {
 		a[i] = complex(samples[i], 0)
 	}
-	plan.forward(a)
+	plan.Forward(a)
 	out := make([]float64, n/2+1)
 	for k := 0; k <= n/2; k++ {
 		out[k] = math.Hypot(real(a[k]), imag(a[k]))

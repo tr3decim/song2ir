@@ -3,4 +3,4 @@ song2ir.exe
 *.exe
 *.tmp
 song2ir-data/
-assets/*.mp3
+internal/core/assets/*.mp3

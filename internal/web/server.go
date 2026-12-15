@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"encoding/json"
@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"song2ir/internal/core"
 )
 
 type AnalyzeJob struct {
@@ -26,10 +28,10 @@ type AnalyzeJob struct {
 }
 
 type AnalyzeResponse struct {
-	Project  string    `json:"project"`
-	Cached   bool      `json:"cached"`
-	Note     string    `json:"note,omitempty"`
-	Spectrum *Spectrum `json:"spectrum"`
+	Project  string         `json:"project"`
+	Cached   bool           `json:"cached"`
+	Note     string         `json:"note,omitempty"`
+	Spectrum *core.Spectrum `json:"spectrum"`
 }
 
 type App struct {
@@ -44,7 +46,7 @@ type App struct {
 	jobSeq   uint64
 }
 
-func newApp(dataDir, ffmpeg string) *App {
+func NewApp(dataDir, ffmpeg string) *App {
 	if ffmpeg == "" {
 		ffmpeg = "ffmpeg"
 	}
@@ -52,7 +54,7 @@ func newApp(dataDir, ffmpeg string) *App {
 	return &App{dataDir: dataDir, ffmpeg: ffmpeg, jobs: make(map[string]*AnalyzeJob)}
 }
 
-func (a *App) setActive(id string) {
+func (a *App) SetActive(id string) {
 	a.mu.Lock()
 	a.active = id
 	a.mu.Unlock()
@@ -122,7 +124,7 @@ func (a *App) pruneJobs() {
 	}
 }
 
-func (a *App) routes() http.Handler {
+func (a *App) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/upload", a.handleUpload)
 	mux.HandleFunc("/api/analyze", a.handleAnalyze)

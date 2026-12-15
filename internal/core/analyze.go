@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"errors"
@@ -63,7 +63,7 @@ func extractChannel(left, right []float64, channel string) ([]float64, error) {
 	return out, nil
 }
 
-func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Spectrum, error) {
+func AnalyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Spectrum, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("source path is required")
 	}
@@ -74,7 +74,7 @@ func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Sp
 	if err != nil {
 		return nil, err
 	}
-	if len(left) > 30*60*sampleRate || len(right) > 30*60*sampleRate {
+	if len(left) > 30*60*SampleRate || len(right) > 30*60*SampleRate {
 		return nil, errors.New("audio is longer than 30 minutes")
 	}
 	requestedChannel := strings.ToLower(channel)
@@ -101,14 +101,14 @@ func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Sp
 	if len(samples) < n {
 		return nil, errors.New("audio is shorter than one 8192-sample analysis window")
 	}
-	plan := newFFT(n)
+	plan := NewFFT(n)
 	hann := make([]float64, n)
 	for i := 0; i < n; i++ {
 		hann[i] = 0.5 * (1 - math.Cos(2*math.Pi*float64(i)/float64(n-1)))
 	}
-	edges := bandEdges()
-	centers := bandCenters(edges)
-	binHz := float64(sampleRate) / float64(n)
+	edges := BandEdges()
+	centers := BandCenters(edges)
+	binHz := float64(SampleRate) / float64(n)
 	totalWindows := 0
 	for pos := 0; pos+n <= len(samples); pos += analysisHop {
 		totalWindows++
@@ -123,11 +123,11 @@ func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Sp
 			buf[i] = complex(v, 0)
 			tEnergy += v * v
 		}
-		plan.forward(buf)
+		plan.Forward(buf)
 		low := 0.0
 		high := 0.0
-		bp := make([]float64, bandCount)
-		bpCount := make([]int, bandCount)
+		bp := make([]float64, BandCount)
+		bpCount := make([]int, BandCount)
 		for k := 1; k <= n/2; k++ {
 			re := real(buf[k])
 			im := imag(buf[k])
@@ -140,7 +140,7 @@ func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Sp
 				high += m2
 			}
 			if f >= bandLowHz && f < bandHighHz {
-				for b := 0; b < bandCount; b++ {
+				for b := 0; b < BandCount; b++ {
 					if f >= edges[b] && f < edges[b+1] {
 						bp[b] += m2
 						bpCount[b]++
@@ -149,7 +149,7 @@ func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Sp
 				}
 			}
 		}
-		for b := 0; b < bandCount; b++ {
+		for b := 0; b < BandCount; b++ {
 			if bpCount[b] > 0 {
 				bp[b] /= float64(bpCount[b])
 			}
@@ -229,15 +229,15 @@ func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Sp
 	if len(selected) == 0 {
 		return nil, errors.New("no windows selected")
 	}
-	avg := make([]float64, bandCount)
+	avg := make([]float64, BandCount)
 	for _, w := range selected {
-		for b := 0; b < bandCount; b++ {
+		for b := 0; b < BandCount; b++ {
 			avg[b] += w.bands[b]
 		}
 	}
-	db := make([]float64, bandCount)
-	for b := 0; b < bandCount; b++ {
-		db[b] = powerToDB(avg[b] / float64(len(selected)))
+	db := make([]float64, BandCount)
+	for b := 0; b < BandCount; b++ {
+		db[b] = PowerToDB(avg[b] / float64(len(selected)))
 	}
 	db = smoothBands(db)
 	maxDB := db[0]
@@ -261,7 +261,7 @@ func analyzeFile(path, channel, ffmpegPath string, progress func(int, int)) (*Sp
 		Note:             note,
 		Windows:          len(selected),
 		Date:             time.Now().Format(time.RFC3339),
-		SampleRate:       sampleRate,
+		SampleRate:       SampleRate,
 		FFT:              analysisFFT,
 		Hop:              analysisHop,
 		TotalWindows:     totalWindows,

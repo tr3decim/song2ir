@@ -1,6 +1,6 @@
 //go:build !windows && !linux
 
-package main
+package web
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-func openBrowser(url string) (string, error) {
+func OpenBrowser(url string) (string, error) {
 	for _, name := range []string{"xdg-open", "open"} {
 		p, err := exec.LookPath(name)
 		if err != nil {

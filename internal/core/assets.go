@@ -1,6 +1,6 @@
-package main
+package core
 
 import "embed"
 
 //go:embed assets/demo-clean.wav
-var demoAssetFS embed.FS
+var DemoAssetFS embed.FS

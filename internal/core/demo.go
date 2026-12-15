@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"errors"
@@ -13,8 +13,8 @@ import (
 const (
 	demoVersion     = 22
 	demoVersionFile = "demo-riff.ver"
-	customName      = "demo-custom.wav"
-	demoCleanAsset  = "assets/demo-clean.wav"
+	CustomName      = "demo-custom.wav"
+	DemoCleanAsset  = "assets/demo-clean.wav"
 )
 
 var (
@@ -36,35 +36,35 @@ var (
 	distLPFHz      = 7500.0
 )
 
-type demoVariant struct {
-	name string
-	file string
+type DemoVariant struct {
+	Name string
+	File string
 }
 
-var demoVariants = []demoVariant{
-	{name: "clean", file: "demo-clean.wav"},
-	{name: "overdrive", file: "demo-overdrive.wav"},
-	{name: "dist", file: "demo-dist.wav"},
+var DemoVariants = []DemoVariant{
+	{Name: "clean", File: "demo-clean.wav"},
+	{Name: "overdrive", File: "demo-overdrive.wav"},
+	{Name: "dist", File: "demo-dist.wav"},
 }
 
-var demoMu sync.Mutex
+var DemoMu sync.Mutex
 
 var (
-	demoAssetSamples  int
-	demoAssetDuration float64
+	DemoAssetSamples  int
+	DemoAssetDuration float64
 )
 
 func init() {
-	data, err := demoAssetFS.ReadFile(demoCleanAsset)
+	data, err := DemoAssetFS.ReadFile(DemoCleanAsset)
 	if err != nil {
 		return
 	}
-	samples, _, err := parseWAVMono(data)
+	samples, _, err := ParseWAVMono(data)
 	if err != nil {
 		return
 	}
-	demoAssetSamples = len(samples)
-	demoAssetDuration = demoDuration(len(samples))
+	DemoAssetSamples = len(samples)
+	DemoAssetDuration = DemoDuration(len(samples))
 }
 
 func applyEdgeFades(raw []float64) {
@@ -72,7 +72,7 @@ func applyEdgeFades(raw []float64) {
 	if total == 0 {
 		return
 	}
-	fade := int(0.008 * float64(sampleRate))
+	fade := int(0.008 * float64(SampleRate))
 	if fade > total/2 {
 		fade = total / 2
 	}
@@ -101,7 +101,7 @@ func normalizePeak(raw []float64, target float64) {
 	}
 }
 
-func deriveOverdrive(src []float64) []float64 {
+func DeriveOverdrive(src []float64) []float64 {
 	out := append([]float64(nil), src...)
 	runBiquad(out, newHighpassBiquad(odHPFHz, 0.7071067811865476))
 	for i := range out {
@@ -138,7 +138,7 @@ func runBiquad(buf []float64, f *biquad) {
 }
 
 func newHighpassBiquad(f0, q float64) *biquad {
-	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	w0 := 2 * math.Pi * f0 / float64(SampleRate)
 	cosw := math.Cos(w0)
 	sinw := math.Sin(w0)
 	alpha := sinw / (2 * q)
@@ -152,7 +152,7 @@ func newHighpassBiquad(f0, q float64) *biquad {
 }
 
 func newPeakingBiquad(f0, q, gainDB float64) *biquad {
-	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	w0 := 2 * math.Pi * f0 / float64(SampleRate)
 	cosw := math.Cos(w0)
 	sinw := math.Sin(w0)
 	alpha := sinw / (2 * q)
@@ -171,7 +171,7 @@ func newHighShelfBiquad(f0, gainDB float64) *biquad {
 }
 
 func newHighShelfBiquadQ(f0, q, gainDB float64) *biquad {
-	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	w0 := 2 * math.Pi * f0 / float64(SampleRate)
 	cosw := math.Cos(w0)
 	sinw := math.Sin(w0)
 	A := math.Pow(10, gainDB/40)
@@ -190,7 +190,7 @@ func biquadMagDB(f *biquad, hz float64) float64 {
 	if hz <= 0 {
 		return 0
 	}
-	w := 2 * math.Pi * hz / float64(sampleRate)
+	w := 2 * math.Pi * hz / float64(SampleRate)
 	c1 := math.Cos(w)
 	s1 := math.Sin(w)
 	c2 := math.Cos(2 * w)
@@ -208,7 +208,7 @@ func biquadMagDB(f *biquad, hz float64) float64 {
 }
 
 func newLowpassBiquad(f0, q float64) *biquad {
-	w0 := 2 * math.Pi * f0 / float64(sampleRate)
+	w0 := 2 * math.Pi * f0 / float64(SampleRate)
 	cosw := math.Cos(w0)
 	sinw := math.Sin(w0)
 	alpha := sinw / (2 * q)
@@ -221,7 +221,7 @@ func newLowpassBiquad(f0, q float64) *biquad {
 	return newBiquad(b0, b1, b2, a0, a1, a2)
 }
 
-func deriveDistortion(src []float64) []float64 {
+func DeriveDistortion(src []float64) []float64 {
 	x := append([]float64(nil), src...)
 	runBiquad(x, newHighpassBiquad(distHPFHz, 0.7071067811865476))
 	runBiquad(x, newPeakingBiquad(distMidHz, distMidQ, distMidGainDB))
@@ -257,37 +257,37 @@ func deriveDistortion(src []float64) []float64 {
 	return x
 }
 
-func demoVariantByName(name string) (demoVariant, bool) {
-	for _, v := range demoVariants {
-		if v.name == name {
+func demoVariantByName(name string) (DemoVariant, bool) {
+	for _, v := range DemoVariants {
+		if v.Name == name {
 			return v, true
 		}
 	}
-	return demoVariant{}, false
+	return DemoVariant{}, false
 }
 
-func demoVariantByFile(file string) (demoVariant, bool) {
-	for _, v := range demoVariants {
-		if v.file == file {
+func DemoVariantByFile(file string) (DemoVariant, bool) {
+	for _, v := range DemoVariants {
+		if v.File == file {
 			return v, true
 		}
 	}
-	return demoVariant{}, false
+	return DemoVariant{}, false
 }
 
-func demoVariantFile(name string) string {
+func DemoVariantFile(name string) string {
 	if v, ok := demoVariantByName(name); ok {
-		return v.file
+		return v.File
 	}
-	return demoVariants[len(demoVariants)-1].file
+	return DemoVariants[len(DemoVariants)-1].File
 }
 
 func demoVersionPath(dataDir string) string {
 	return filepath.Join(dataDir, demoVersionFile)
 }
 
-func demoCustomPath(dataDir string) string {
-	return filepath.Join(dataDir, customName)
+func DemoCustomPath(dataDir string) string {
+	return filepath.Join(dataDir, CustomName)
 }
 
 func demoVersionCurrent(dataDir string) bool {
@@ -298,15 +298,15 @@ func demoVersionCurrent(dataDir string) bool {
 	return strings.TrimSpace(string(b)) == strconv.Itoa(demoVersion)
 }
 
-func ensureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
-	demoMu.Lock()
-	defer demoMu.Unlock()
+func EnsureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
+	DemoMu.Lock()
+	defer DemoMu.Unlock()
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		return nil, false, err
 	}
-	paths := make([]string, len(demoVariants))
-	for i, v := range demoVariants {
-		paths[i] = filepath.Join(dataDir, v.file)
+	paths := make([]string, len(DemoVariants))
+	for i, v := range DemoVariants {
+		paths[i] = filepath.Join(dataDir, v.File)
 	}
 	need := force
 	if !need {
@@ -324,34 +324,34 @@ func ensureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
 	if !need {
 		return paths, false, nil
 	}
-	cleanData, err := demoAssetFS.ReadFile(demoCleanAsset)
+	cleanData, err := DemoAssetFS.ReadFile(DemoCleanAsset)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(cleanData) <= 44 {
 		return nil, false, errors.New("demo asset invalid")
 	}
-	cleanSamples, rate, err := parseWAVMono(cleanData)
+	cleanSamples, rate, err := ParseWAVMono(cleanData)
 	if err != nil {
 		return nil, false, err
 	}
-	if rate != sampleRate || len(cleanSamples) == 0 {
+	if rate != SampleRate || len(cleanSamples) == 0 {
 		return nil, false, errors.New("demo asset invalid")
 	}
-	odSamples := deriveOverdrive(cleanSamples)
-	distSamples := deriveDistortion(cleanSamples)
-	for i, v := range demoVariants {
-		switch v.name {
+	odSamples := DeriveOverdrive(cleanSamples)
+	distSamples := DeriveDistortion(cleanSamples)
+	for i, v := range DemoVariants {
+		switch v.Name {
 		case "clean":
 			if err := os.WriteFile(paths[i], cleanData, 0644); err != nil {
 				return nil, false, err
 			}
 		case "overdrive":
-			if err := writeWAV24(odSamples, paths[i]); err != nil {
+			if err := WriteWAV24(odSamples, paths[i]); err != nil {
 				return nil, false, err
 			}
 		case "dist":
-			if err := writeWAV24(distSamples, paths[i]); err != nil {
+			if err := WriteWAV24(distSamples, paths[i]); err != nil {
 				return nil, false, err
 			}
 		}
@@ -362,6 +362,6 @@ func ensureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
 	return paths, true, nil
 }
 
-func demoDuration(samples int) float64 {
-	return float64(samples) / float64(sampleRate)
+func DemoDuration(samples int) float64 {
+	return float64(samples) / float64(SampleRate)
 }

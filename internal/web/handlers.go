@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"crypto/sha1"
@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"song2ir/internal/core"
 )
 
 const maxUploadBytes = 512 << 20
@@ -98,7 +100,7 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		os.Remove(tmpName)
 	}
-	a.setActive(id)
+	a.SetActive(id)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"project": id,
 		"path":    dest,
@@ -150,7 +152,7 @@ func (a *App) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "channel must be side, mid, left or right")
 		return
 	}
-	path := expandHome(strings.TrimSpace(req.Path))
+	path := ExpandHome(strings.TrimSpace(req.Path))
 	project := ""
 	if strings.TrimSpace(req.Project) != "" {
 		project = sanitizeID(req.Project)
@@ -183,7 +185,7 @@ func (a *App) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	}
 	if !req.Force {
 		if spec, err := a.readSpectrum(project); err == nil && spec.Source == path && (spec.Channel == req.Channel || (req.Channel == "side" && spec.Channel == "mid" && spec.RequestedChannel == "side")) {
-			a.setActive(project)
+			a.SetActive(project)
 			writeJSON(w, http.StatusOK, AnalyzeResponse{Project: project, Cached: true, Note: spec.Note, Spectrum: spec})
 			return
 		}
@@ -207,14 +209,14 @@ func (a *App) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) analyzeNow(project, path, channel string, progress func(int, int)) (*AnalyzeResponse, error) {
-	spec, err := analyzeFile(path, channel, a.ffmpeg, progress)
+	spec, err := core.AnalyzeFile(path, channel, a.ffmpeg, progress)
 	if err != nil {
 		return nil, err
 	}
 	if err := a.writeSpectrum(project, spec); err != nil {
 		return nil, err
 	}
-	a.setActive(project)
+	a.SetActive(project)
 	return &AnalyzeResponse{Project: project, Cached: false, Note: spec.Note, Spectrum: spec}, nil
 }
 
@@ -277,7 +279,7 @@ func (a *App) handleSpectrum(w http.ResponseWriter, r *http.Request) {
 		"project":       project,
 		"spectrum":      spec,
 		"history":       hist,
-		"bandSemantics": bandSemanticsNote,
+		"bandSemantics": core.BandSemanticsNote,
 	})
 }
 
@@ -287,14 +289,14 @@ func (a *App) handleShape(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := struct {
-		Project string     `json:"project"`
-		Params  ToneParams `json:"params"`
-	}{Params: DefaultTone()}
+		Project string          `json:"project"`
+		Params  core.ToneParams `json:"params"`
+	}{Params: core.DefaultTone()}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
-	if err := validateTone(req.Params); err != nil {
+	if err := core.ValidateTone(req.Params); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid tone params: "+err.Error())
 		return
 	}
@@ -312,8 +314,8 @@ func (a *App) handleShape(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "spectrum not found for project "+project)
 		return
 	}
-	p := normalizeTone(req.Params)
-	freqs, db := shapedCurvePoints(spec.Bands, spec.Centers, p, 160)
+	p := core.NormalizeTone(req.Params)
+	freqs, db := core.ShapedCurvePoints(spec.Bands, spec.Centers, p, 160)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"project": project,
 		"freqs":   freqs,
@@ -342,7 +344,7 @@ func encodeWAVAtomic(samples []float64, dir, finalName, ffmpegPath string) error
 	}
 	tmpName := tmp.Name()
 	tmp.Close()
-	if err := encodeWAVFFmpeg(samples, tmpName, ffmpegPath); err != nil {
+	if err := core.EncodeWAVFFmpeg(samples, tmpName, ffmpegPath); err != nil {
 		os.Remove(tmpName)
 		return err
 	}
@@ -359,18 +361,18 @@ func (a *App) handleSynth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := struct {
-		Project  string     `json:"project"`
-		Params   ToneParams `json:"params"`
-		Name     string     `json:"name"`
-		Live     bool       `json:"live"`
-		LengthMs *float64   `json:"lengthMs"`
-		FadeMs   *float64   `json:"fadeMs"`
-	}{Params: DefaultTone()}
+		Project  string          `json:"project"`
+		Params   core.ToneParams `json:"params"`
+		Name     string          `json:"name"`
+		Live     bool            `json:"live"`
+		LengthMs *float64        `json:"lengthMs"`
+		FadeMs   *float64        `json:"fadeMs"`
+	}{Params: core.DefaultTone()}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
-	if err := validateTone(req.Params); err != nil {
+	if err := core.ValidateTone(req.Params); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid tone params: "+err.Error())
 		return
 	}
@@ -388,25 +390,25 @@ func (a *App) handleSynth(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "spectrum not found for project "+project)
 		return
 	}
-	p := normalizeTone(req.Params)
-	lengthMs := float64(defaultLengthMs)
+	p := core.NormalizeTone(req.Params)
+	lengthMs := float64(core.DefaultLengthMs)
 	if req.LengthMs != nil {
 		lengthMs = *req.LengthMs
 	}
-	fadeMs := float64(defaultFadeMs)
+	fadeMs := float64(core.DefaultFadeMs)
 	if req.FadeMs != nil {
 		fadeMs = *req.FadeMs
 	}
-	maxLengthMs := float64(synthFFT) / float64(sampleRate) * 1000
-	if !isFinite(lengthMs) || lengthMs <= 0 || lengthMs > maxLengthMs {
+	maxLengthMs := float64(core.SynthFFT) / float64(core.SampleRate) * 1000
+	if !core.IsFinite(lengthMs) || lengthMs <= 0 || lengthMs > maxLengthMs {
 		writeErr(w, http.StatusBadRequest, "lengthMs out of range")
 		return
 	}
-	if !isFinite(fadeMs) || fadeMs < 0 {
+	if !core.IsFinite(fadeMs) || fadeMs < 0 {
 		writeErr(w, http.StatusBadRequest, "fadeMs out of range")
 		return
 	}
-	samples, ver, err := synthesizeIR(spec.Bands, spec.Centers, p, lengthMs, fadeMs)
+	samples, ver, err := core.SynthesizeIR(spec.Bands, spec.Centers, p, lengthMs, fadeMs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -433,39 +435,39 @@ func (a *App) handleSynth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	a.setActive(project)
+	a.SetActive(project)
 	meas := samples
-	measRate := sampleRate
-	if decoded, r, decErr := readWAVMono(filepath.Join(dir, filename)); decErr == nil && len(decoded) > 0 {
+	measRate := core.SampleRate
+	if decoded, r, decErr := core.ReadWAVMono(filepath.Join(dir, filename)); decErr == nil && len(decoded) > 0 {
 		meas = decoded
 		measRate = r
 	}
-	bands, centers, peakDB, rmsDB := measureBands(meas, measRate)
-	table := bandTableRel(bands, centers)
+	bands, centers, peakDB, rmsDB := core.MeasureBands(meas, measRate)
+	table := core.BandTableRel(bands, centers)
 	wavURL := "/api/wav/" + url.PathEscape(filename) + "?project=" + url.QueryEscape(project)
 	if req.Live {
 		wavURL += fmt.Sprintf("&t=%d", time.Now().UnixNano())
 	}
-	effLengthMs := float64(ver.LengthSamples) * 1000 / float64(sampleRate)
-	effFadeMs := float64(ver.FadeSamples) * 1000 / float64(sampleRate)
+	effLengthMs := float64(ver.LengthSamples) * 1000 / float64(core.SampleRate)
+	effFadeMs := float64(ver.FadeSamples) * 1000 / float64(core.SampleRate)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"project":       project,
-		"wav":           filename,
-		"url":           wavURL,
-		"live":          req.Live,
-		"bandTable":     table,
-		"tableNames":    tableNames,
-		"bandSemantics": bandSemanticsNote,
-		"peakDb":        peakDB,
-		"rmsDb":         rmsDB,
-		"verification":  ver,
-		"params":        p,
-		"micApplied":    true,
-		"lengthMs":      effLengthMs,
-		"fadeMs":        effFadeMs,
-		"lengthSamples": ver.LengthSamples,
-		"fadeSamples":   ver.FadeSamples,
-		"samples":       len(samples),
+		"project":         project,
+		"wav":             filename,
+		"url":             wavURL,
+		"live":            req.Live,
+		"bandTable":       table,
+		"tableNames": core.TableNames,
+		"bandSemantics":   core.BandSemanticsNote,
+		"peakDb":          peakDB,
+		"rmsDb":           rmsDB,
+		"verification":    ver,
+		"params":          p,
+		"micApplied":      true,
+		"lengthMs":        effLengthMs,
+		"fadeMs":          effFadeMs,
+		"lengthSamples":   ver.LengthSamples,
+		"fadeSamples":     ver.FadeSamples,
+		"samples":         len(samples),
 	})
 }
 
@@ -534,14 +536,14 @@ func (a *App) handlePresets(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"builtin": builtin, "user": user})
 	case http.MethodPost:
 		req := struct {
-			Name   string     `json:"name"`
-			Params ToneParams `json:"params"`
-		}{Params: DefaultTone()}
+			Name   string          `json:"name"`
+			Params core.ToneParams `json:"params"`
+		}{Params: core.DefaultTone()}
 		if err := decodeJSON(r, &req); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
-		if err := validateTone(req.Params); err != nil {
+		if err := core.ValidateTone(req.Params); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid tone params: "+err.Error())
 			return
 		}
@@ -597,7 +599,7 @@ func (a *App) handleCompare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		path := filepath.Join(a.projectDir(project), file)
-		samples, rate, err := loadAudioMono(path, a.ffmpeg)
+		samples, rate, err := core.LoadAudioMono(path, a.ffmpeg)
 		if err != nil || len(samples) == 0 {
 			if err == nil {
 				err = errors.New("empty audio")
@@ -605,11 +607,11 @@ func (a *App) handleCompare(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "cannot read "+file+": "+err.Error())
 			return
 		}
-		bands, c, peakDB, rmsDB := measureBands(samples, rate)
+		bands, c, peakDB, rmsDB := core.MeasureBands(samples, rate)
 		centers = c
-		table := bandTableRel(bands, c)
-		ref := interpCurveDB(bands, c, tableFreqs[0])
-		curve := make([]float64, bandCount)
+		table := core.BandTableRel(bands, c)
+		ref := core.InterpCurveDB(bands, c, core.TableFreqs[0])
+		curve := make([]float64, core.BandCount)
 		for i := range bands {
 			curve[i] = bands[i] - ref
 		}
@@ -623,30 +625,30 @@ func (a *App) handleCompare(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"project":       project,
-		"tableNames":    tableNames,
-		"bandSemantics": bandSemanticsNote,
-		"centers":       centers,
-		"items":         items,
+		"project":         project,
+		"tableNames": core.TableNames,
+		"bandSemantics":   core.BandSemanticsNote,
+		"centers":         centers,
+		"items":           items,
 	})
 }
 
 func demoInfo(regenerated bool, urlSuffix string) map[string]interface{} {
-	files := make([]string, len(demoVariants))
-	urls := make(map[string]string, len(demoVariants))
-	for i, v := range demoVariants {
-		files[i] = v.file
-		urls[v.name] = "/api/audio/" + v.file + urlSuffix
+	files := make([]string, len(core.DemoVariants))
+	urls := make(map[string]string, len(core.DemoVariants))
+	for i, v := range core.DemoVariants {
+		files[i] = v.File
+		urls[v.Name] = "/api/audio/" + v.File + urlSuffix
 	}
 	return map[string]interface{}{
-		"url":         "/api/audio/" + demoVariantFile("dist") + urlSuffix,
-		"urls":        urls,
-		"files":       files,
-		"name":        demoVariantFile("dist"),
-		"sampleRate":  sampleRate,
-		"channels":    1,
-		"loop":        true,
-		"regenerated": regenerated,
+		"url":             "/api/audio/" + core.DemoVariantFile("dist") + urlSuffix,
+		"urls":            urls,
+		"files":           files,
+		"name":            core.DemoVariantFile("dist"),
+		"sampleRate": core.SampleRate,
+		"channels":        1,
+		"loop":            true,
+		"regenerated":     regenerated,
 	}
 }
 
@@ -656,22 +658,22 @@ func (a *App) handleDemoRiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	force := r.Method == http.MethodPost
-	_, generated, err := ensureDemoRiffs(a.dataDir, force)
+	_, generated, err := core.EnsureDemoRiffs(a.dataDir, force)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	info := demoInfo(generated, "")
-	info["duration"] = demoAssetDuration
-	info["samples"] = demoAssetSamples
+	info["duration"] = core.DemoAssetDuration
+	info["samples"] = core.DemoAssetSamples
 	if generated || force {
 		suffix := fmt.Sprintf("?t=%d", time.Now().UnixNano())
-		urls := make(map[string]string, len(demoVariants))
-		for _, v := range demoVariants {
-			urls[v.name] = "/api/audio/" + v.file + suffix
+		urls := make(map[string]string, len(core.DemoVariants))
+		for _, v := range core.DemoVariants {
+			urls[v.Name] = "/api/audio/" + v.File + suffix
 		}
 		info["urls"] = urls
-		info["url"] = "/api/audio/" + demoVariantFile("dist") + suffix
+		info["url"] = "/api/audio/" + core.DemoVariantFile("dist") + suffix
 	}
 	writeJSON(w, http.StatusOK, info)
 }
@@ -714,7 +716,7 @@ func (a *App) handleDemoFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	samples, err := decodeMono48(tmpName, a.ffmpeg)
+	samples, err := core.DecodeMono48(tmpName, a.ffmpeg)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "decode failed: "+err.Error())
 		return
@@ -723,37 +725,37 @@ func (a *App) handleDemoFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "decoded audio is empty")
 		return
 	}
-	if len(samples) > 30*60*sampleRate {
+	if len(samples) > 30*60*core.SampleRate {
 		writeErr(w, http.StatusBadRequest, "audio is longer than 30 minutes")
 		return
 	}
-	demoMu.Lock()
+	core.DemoMu.Lock()
 	outFile, err := os.CreateTemp(a.dataDir, "custom-*.wav")
 	if err != nil {
-		demoMu.Unlock()
+		core.DemoMu.Unlock()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	outTmp := outFile.Name()
 	outFile.Close()
-	err = writeWAV24(samples, outTmp)
+	err = core.WriteWAV24(samples, outTmp)
 	if err == nil {
-		err = os.Rename(outTmp, demoCustomPath(a.dataDir))
+		err = os.Rename(outTmp, core.DemoCustomPath(a.dataDir))
 	}
-	demoMu.Unlock()
+	core.DemoMu.Unlock()
 	if err != nil {
 		os.Remove(outTmp)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"url":        "/api/audio/" + customName + fmt.Sprintf("?t=%d", time.Now().UnixNano()),
-		"name":       hdr.Filename,
-		"duration":   demoDuration(len(samples)),
-		"samples":    len(samples),
-		"sampleRate": sampleRate,
-		"channels":   1,
-		"loop":       true,
+		"url":             "/api/audio/" + core.CustomName + fmt.Sprintf("?t=%d", time.Now().UnixNano()),
+		"name":            hdr.Filename,
+		"duration":        core.DemoDuration(len(samples)),
+		"samples":         len(samples),
+		"sampleRate": core.SampleRate,
+		"channels":        1,
+		"loop":            true,
 	})
 }
 
@@ -763,13 +765,13 @@ func (a *App) handleAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	file := strings.TrimPrefix(r.URL.Path, "/api/audio/")
-	_, isDemo := demoVariantByFile(file)
-	if !isDemo && file != customName {
+	_, isDemo := core.DemoVariantByFile(file)
+	if !isDemo && file != core.CustomName {
 		writeErr(w, http.StatusNotFound, "audio not found")
 		return
 	}
 	if isDemo {
-		if _, _, err := ensureDemoRiffs(a.dataDir, false); err != nil {
+		if _, _, err := core.EnsureDemoRiffs(a.dataDir, false); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -809,11 +811,11 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp["presets"] = map[string]interface{}{"builtin": builtin, "user": user}
-	resp["bandSemantics"] = bandSemanticsNote
+	resp["bandSemantics"] = core.BandSemanticsNote
 	demo := demoInfo(false, "")
-	if _, _, err := ensureDemoRiffs(a.dataDir, false); err == nil {
-		demo["duration"] = demoAssetDuration
-		demo["samples"] = demoAssetSamples
+	if _, _, err := core.EnsureDemoRiffs(a.dataDir, false); err == nil {
+		demo["duration"] = core.DemoAssetDuration
+		demo["samples"] = core.DemoAssetSamples
 	}
 	resp["demo"] = demo
 	writeJSON(w, http.StatusOK, resp)

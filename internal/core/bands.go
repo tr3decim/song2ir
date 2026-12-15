@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"math"
@@ -6,47 +6,47 @@ import (
 )
 
 const (
-	sampleRate          = 48000
+	SampleRate          = 48000
 	analysisFFT         = 8192
 	analysisHop         = 4096
-	synthFFT            = 32768
-	bandCount           = 26
+	SynthFFT            = 32768
+	BandCount           = 26
 	bandLowHz           = 40.0
 	bandHighHz          = 16000.0
 	targetWindows       = 306
 	maxPerSection       = 14
 	sectionCount        = 24
 	loudestPool         = 1200
-	defaultLengthMs     = 500
-	defaultFadeMs       = 50
-	peakTargetDB        = -1.0
+	DefaultLengthMs     = 500
+	DefaultFadeMs       = 50
+	PeakTargetDB        = -1.0
 	tableReferenceIndex = 0
-	bandSemanticsNote   = "per-bin transfer estimate: mean power per FFT bin within each of 26 log-spaced bands, not 1/3-octave band energy"
+	BandSemanticsNote   = "per-bin transfer estimate: mean power per FFT bin within each of 26 log-spaced bands, not 1/3-octave band energy"
 )
 
-var tableFreqs = []float64{125, 250, 500, 1000, 2000, 2500, 4000, 6300, 8000, 10000, 12500}
-var tableNames = []string{"125", "250", "500", "1k", "2k", "2.5k", "4k", "6.3k", "8k", "10k", "12.5k"}
+var TableFreqs = []float64{125, 250, 500, 1000, 2000, 2500, 4000, 6300, 8000, 10000, 12500}
+var TableNames = []string{"125", "250", "500", "1k", "2k", "2.5k", "4k", "6.3k", "8k", "10k", "12.5k"}
 
-func bandEdges() []float64 {
-	edges := make([]float64, bandCount+1)
-	ratio := math.Pow(bandHighHz/bandLowHz, 1.0/float64(bandCount))
-	for i := 0; i <= bandCount; i++ {
+func BandEdges() []float64 {
+	edges := make([]float64, BandCount+1)
+	ratio := math.Pow(bandHighHz/bandLowHz, 1.0/float64(BandCount))
+	for i := 0; i <= BandCount; i++ {
 		edges[i] = bandLowHz * math.Pow(ratio, float64(i))
 	}
 	edges[0] = bandLowHz
-	edges[bandCount] = bandHighHz
+	edges[BandCount] = bandHighHz
 	return edges
 }
 
-func bandCenters(edges []float64) []float64 {
-	c := make([]float64, bandCount)
-	for i := 0; i < bandCount; i++ {
+func BandCenters(edges []float64) []float64 {
+	c := make([]float64, BandCount)
+	for i := 0; i < BandCount; i++ {
 		c[i] = math.Sqrt(edges[i] * edges[i+1])
 	}
 	return c
 }
 
-func interpCurveDB(bands []float64, centers []float64, f float64) float64 {
+func InterpCurveDB(bands []float64, centers []float64, f float64) float64 {
 	n := len(bands)
 	if n == 0 {
 		return 0
@@ -71,7 +71,7 @@ func interpCurveDB(bands []float64, centers []float64, f float64) float64 {
 }
 
 func interpCurveLog(bands []float64, centers []float64, f float64) float64 {
-	return dbToLn(interpCurveDB(bands, centers, f))
+	return DBToLn(InterpCurveDB(bands, centers, f))
 }
 
 func smoothBands(bands []float64) []float64 {
@@ -96,7 +96,7 @@ func smoothBands(bands []float64) []float64 {
 	return cur
 }
 
-func dbToLn(db float64) float64 {
+func DBToLn(db float64) float64 {
 	return db * math.Ln10 / 20
 }
 
@@ -104,7 +104,7 @@ func lnToDB(v float64) float64 {
 	return v * 20 / math.Ln10
 }
 
-func powerToDB(p float64) float64 {
+func PowerToDB(p float64) float64 {
 	if p <= 1e-300 {
 		return -300
 	}
@@ -112,15 +112,15 @@ func powerToDB(p float64) float64 {
 }
 
 func bandPowersFromMag(mag []float64, n int, edges []float64, rate int) []float64 {
-	p := make([]float64, bandCount)
-	counts := make([]int, bandCount)
+	p := make([]float64, BandCount)
+	counts := make([]int, BandCount)
 	binHz := float64(rate) / float64(n)
 	for k := 1; k < len(mag); k++ {
 		f := float64(k) * binHz
 		if f < bandLowHz || f >= bandHighHz {
 			continue
 		}
-		for b := 0; b < bandCount; b++ {
+		for b := 0; b < BandCount; b++ {
 			if f >= edges[b] && f < edges[b+1] {
 				p[b] += mag[k] * mag[k]
 				counts[b]++
@@ -128,7 +128,7 @@ func bandPowersFromMag(mag []float64, n int, edges []float64, rate int) []float6
 			}
 		}
 	}
-	for b := 0; b < bandCount; b++ {
+	for b := 0; b < BandCount; b++ {
 		if counts[b] > 0 {
 			p[b] /= float64(counts[b])
 		}
@@ -136,11 +136,11 @@ func bandPowersFromMag(mag []float64, n int, edges []float64, rate int) []float6
 	return p
 }
 
-func bandTableRel(bands []float64, centers []float64) []float64 {
-	out := make([]float64, len(tableFreqs))
-	ref := interpCurveDB(bands, centers, tableFreqs[tableReferenceIndex])
-	for i, f := range tableFreqs {
-		out[i] = interpCurveDB(bands, centers, f) - ref
+func BandTableRel(bands []float64, centers []float64) []float64 {
+	out := make([]float64, len(TableFreqs))
+	ref := InterpCurveDB(bands, centers, TableFreqs[tableReferenceIndex])
+	for i, f := range TableFreqs {
+		out[i] = InterpCurveDB(bands, centers, f) - ref
 	}
 	return out
 }
@@ -153,22 +153,22 @@ func nextPow2(n int) int {
 	return p
 }
 
-func measureBands(samples []float64, rate int) ([]float64, []float64, float64, float64) {
+func MeasureBands(samples []float64, rate int) ([]float64, []float64, float64, float64) {
 	if rate <= 0 {
-		rate = sampleRate
+		rate = SampleRate
 	}
-	n := synthFFT
+	n := SynthFFT
 	if len(samples) > n {
 		n = nextPow2(len(samples))
 	}
-	plan := newFFT(n)
-	mag := realFFTMag(plan, samples)
-	edges := bandEdges()
-	centers := bandCenters(edges)
+	plan := NewFFT(n)
+	mag := RealFFTMag(plan, samples)
+	edges := BandEdges()
+	centers := BandCenters(edges)
 	p := bandPowersFromMag(mag, n, edges, rate)
-	db := make([]float64, bandCount)
+	db := make([]float64, BandCount)
 	for i := range p {
-		db[i] = powerToDB(p[i])
+		db[i] = PowerToDB(p[i])
 	}
 	peak := 0.0
 	sumSq := 0.0

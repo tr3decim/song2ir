@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"errors"
@@ -37,7 +37,7 @@ type Preset struct {
 	Params ToneParams `json:"params"`
 }
 
-func defaultBells() []Bell {
+func DefaultBells() []Bell {
 	return []Bell{
 		{Freq: 630, Gain: 0, Q: 1.0},
 		{Freq: 2500, Gain: 0, Q: 1.0},
@@ -54,7 +54,7 @@ func DefaultTone() ToneParams {
 		LPFSlope:       24,
 		LowShelfFreq:   160,
 		LowShelfGain:   0,
-		Bells:          defaultBells(),
+		Bells:          DefaultBells(),
 		TiltDBPerOct:   0,
 		TiltStart:      500,
 		HighShelfFreq:  8000,
@@ -66,12 +66,12 @@ func DefaultTone() ToneParams {
 	}
 }
 
-func isFinite(v float64) bool {
+func IsFinite(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0)
 }
 
 func toneFieldOK(name string, v, lo, hi float64) error {
-	if !isFinite(v) {
+	if !IsFinite(v) {
 		return errors.New(name + " must be finite")
 	}
 	if v < lo || v > hi {
@@ -80,7 +80,7 @@ func toneFieldOK(name string, v, lo, hi float64) error {
 	return nil
 }
 
-func validateTone(p ToneParams) error {
+func ValidateTone(p ToneParams) error {
 	checks := []struct {
 		name      string
 		v, lo, hi float64
@@ -123,7 +123,7 @@ func validateTone(p ToneParams) error {
 }
 
 func clampTone(v, lo, hi, def float64) float64 {
-	if !isFinite(v) {
+	if !IsFinite(v) {
 		return def
 	}
 	if v < lo {
@@ -135,7 +135,7 @@ func clampTone(v, lo, hi, def float64) float64 {
 	return v
 }
 
-func normalizeTone(p ToneParams) ToneParams {
+func NormalizeTone(p ToneParams) ToneParams {
 	d := DefaultTone()
 	p.HPFHz = clampTone(p.HPFHz, 0, 2000, d.HPFHz)
 	p.HPFSlope = clampTone(p.HPFSlope, 0, 48, d.HPFSlope)
@@ -199,13 +199,13 @@ func normalizeTone(p ToneParams) ToneParams {
 }
 
 func micUnit(v float64) float64 {
-	if !isFinite(v) || v < 0 || v > 1 {
+	if !IsFinite(v) || v < 0 || v > 1 {
 		return 0
 	}
 	return v
 }
 
-func builtinPresets() []Preset {
+func BuiltinPresets() []Preset {
 	flat := DefaultTone()
 	smooth := DefaultTone()
 	smooth.TiltDBPerOct = -1.5
@@ -310,7 +310,7 @@ func softFloorDB(x, floor, low, high, knee, f float64) float64 {
 	return floor + knee*t*t
 }
 
-func toneDB(f float64, p ToneParams) float64 {
+func ToneDB(f float64, p ToneParams) float64 {
 	db := 0.0
 	db += hpfDB(f, p.HPFHz, p.HPFSlope)
 	db += lpfDB(f, p.LPFHz, p.LPFSlope)
@@ -335,25 +335,25 @@ func micPositionDB(f, p float64) float64 {
 }
 
 func shapeLogMag(spectrum []float64, centers []float64, p ToneParams, n int) []float64 {
-	p = normalizeTone(p)
+	p = NormalizeTone(p)
 	half := n / 2
 	logmag := make([]float64, half+1)
-	binHz := float64(sampleRate) / float64(n)
+	binHz := float64(SampleRate) / float64(n)
 	for k := 0; k <= half; k++ {
 		f := float64(k) * binHz
-		db := interpCurveDB(spectrum, centers, f) + toneDB(f, p) + micPositionDB(f, p.MicPosition)
-		logmag[k] = dbToLn(db)
+		db := InterpCurveDB(spectrum, centers, f) + ToneDB(f, p) + micPositionDB(f, p.MicPosition)
+		logmag[k] = DBToLn(db)
 	}
 	if half >= 1 {
-		logmag[0] = logmag[1] - dbToLn(6)
+		logmag[0] = logmag[1] - DBToLn(6)
 	}
 	return logmag
 }
 
-func shapedCurvePoints(spectrum []float64, centers []float64, p ToneParams, count int) ([]float64, []float64) {
-	lm := shapeLogMag(spectrum, centers, p, synthFFT)
-	half := synthFFT / 2
-	binHz := float64(sampleRate) / float64(synthFFT)
+func ShapedCurvePoints(spectrum []float64, centers []float64, p ToneParams, count int) ([]float64, []float64) {
+	lm := shapeLogMag(spectrum, centers, p, SynthFFT)
+	half := SynthFFT / 2
+	binHz := float64(SampleRate) / float64(SynthFFT)
 	freqs := make([]float64, count)
 	db := make([]float64, count)
 	lo := math.Log(20.0)

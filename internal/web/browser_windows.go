@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package web
 
 import (
 	"errors"
@@ -20,7 +20,7 @@ func startDetached(p string, args ...string) error {
 	return nil
 }
 
-func openBrowser(url string) (string, error) {
+func OpenBrowser(url string) (string, error) {
 	names := []string{"firefox", "chrome", "google-chrome", "msedge", "yandex-browser"}
 	for _, name := range names {
 		if p, err := exec.LookPath(name); err == nil {

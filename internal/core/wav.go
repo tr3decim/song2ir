@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ func ffmpegResampleFilter() string {
 	return "aresample=48000:resampler=soxr:precision=28"
 }
 
-func decodeMono48(input, ffmpegPath string) ([]float64, error) {
+func DecodeMono48(input, ffmpegPath string) ([]float64, error) {
 	if ffmpegPath == "" {
 		ffmpegPath = "ffmpeg"
 	}
@@ -90,7 +90,7 @@ func decodeStereo48(input, ffmpegPath string) ([]float64, []float64, error) {
 	return left, right, nil
 }
 
-func encodeWAVFFmpeg(samples []float64, path, ffmpegPath string) error {
+func EncodeWAVFFmpeg(samples []float64, path, ffmpegPath string) error {
 	if ffmpegPath == "" {
 		ffmpegPath = "ffmpeg"
 	}
@@ -128,7 +128,7 @@ func encodeWAVFFmpeg(samples []float64, path, ffmpegPath string) error {
 	return nil
 }
 
-func writeWAV24(samples []float64, path string) error {
+func WriteWAV24(samples []float64, path string) error {
 	dataLen := len(samples) * 3
 	var b bytes.Buffer
 	b.WriteString("RIFF")
@@ -138,8 +138,8 @@ func writeWAV24(samples []float64, path string) error {
 	binary.Write(&b, binary.LittleEndian, uint32(16))
 	binary.Write(&b, binary.LittleEndian, uint16(1))
 	binary.Write(&b, binary.LittleEndian, uint16(1))
-	binary.Write(&b, binary.LittleEndian, uint32(sampleRate))
-	binary.Write(&b, binary.LittleEndian, uint32(sampleRate*3))
+	binary.Write(&b, binary.LittleEndian, uint32(SampleRate))
+	binary.Write(&b, binary.LittleEndian, uint32(SampleRate*3))
 	binary.Write(&b, binary.LittleEndian, uint16(3))
 	binary.Write(&b, binary.LittleEndian, uint16(24))
 	b.WriteString("data")
@@ -159,15 +159,15 @@ func writeWAV24(samples []float64, path string) error {
 	return os.WriteFile(path, b.Bytes(), 0644)
 }
 
-func readWAVMono(path string) ([]float64, int, error) {
+func ReadWAVMono(path string) ([]float64, int, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, 0, err
 	}
-	return parseWAVMono(raw)
+	return ParseWAVMono(raw)
 }
 
-func parseWAVMono(raw []byte) ([]float64, int, error) {
+func ParseWAVMono(raw []byte) ([]float64, int, error) {
 	if len(raw) < 12 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
 		return nil, 0, errors.New("not a RIFF/WAVE file")
 	}
@@ -256,20 +256,20 @@ func parseWAVMono(raw []byte) ([]float64, int, error) {
 	return out, rate, nil
 }
 
-func loadAudioMono(path, ffmpegPath string) ([]float64, int, error) {
-	if s, rate, err := readWAVMono(path); err == nil && len(s) > 0 {
-		if rate == sampleRate {
+func LoadAudioMono(path, ffmpegPath string) ([]float64, int, error) {
+	if s, rate, err := ReadWAVMono(path); err == nil && len(s) > 0 {
+		if rate == SampleRate {
 			return s, rate, nil
 		}
-		resampled, err := decodeMono48(path, ffmpegPath)
+		resampled, err := DecodeMono48(path, ffmpegPath)
 		if err != nil {
 			return nil, 0, err
 		}
-		return resampled, sampleRate, nil
+		return resampled, SampleRate, nil
 	}
-	s, err := decodeMono48(path, ffmpegPath)
+	s, err := DecodeMono48(path, ffmpegPath)
 	if err != nil {
 		return nil, 0, err
 	}
-	return s, sampleRate, nil
+	return s, SampleRate, nil
 }

@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"text/tabwriter"
 	"time"
+
+	"song2ir/internal/core"
+	"song2ir/internal/web"
 )
 
 func main() {
@@ -26,26 +29,26 @@ func main() {
 	}
 	fs := flag.NewFlagSet("song2ir", flag.ExitOnError)
 	port := fs.Int("port", 8080, "HTTP port on 127.0.0.1")
-	data := fs.String("data", defaultDataDir(), "data directory")
+	data := fs.String("data", web.DefaultDataDir(), "data directory")
 	noBrowser := fs.Bool("no-browser", false, "do not open the browser")
 	open := fs.String("open", "", "open an existing project by name or id")
 	ffmpeg := fs.String("ffmpeg", "ffmpeg", "ffmpeg executable")
 	fs.Parse(args)
-	dataDir := expandHome(*data)
-	app := newApp(dataDir, *ffmpeg)
+	dataDir := web.ExpandHome(*data)
+	app := web.NewApp(dataDir, *ffmpeg)
 	if *open != "" {
-		id, err := app.resolveProjectName(*open)
+		id, err := app.ResolveProjectName(*open)
 		if err != nil {
 			log.Printf("open project failed: %v", err)
 		} else {
-			app.setActive(id)
+			app.SetActive(id)
 			log.Printf("opened project: %s", id)
 		}
 	}
-	if err := app.ensureBuiltinPresets(); err != nil {
+	if err := app.EnsureBuiltinPresets(); err != nil {
 		log.Printf("builtin presets: %v", err)
 	}
-	if paths, generated, err := ensureDemoRiffs(dataDir, false); err != nil {
+	if paths, generated, err := core.EnsureDemoRiffs(dataDir, false); err != nil {
 		log.Printf("demo riff: %v", err)
 	} else if generated {
 		log.Printf("generated demo riffs: %d files in %s", len(paths), dataDir)
@@ -57,11 +60,11 @@ func main() {
 	}
 	url := fmt.Sprintf("http://%s/", addr)
 	fmt.Println(url)
-	srv := &http.Server{Handler: app.routes()}
+	srv := &http.Server{Handler: app.Routes()}
 	if !*noBrowser {
 		go func() {
 			time.Sleep(50 * time.Millisecond)
-			name, err := openBrowser(url)
+			name, err := web.OpenBrowser(url)
 			if err != nil {
 				log.Printf("browser auto-open failed: %v", err)
 			} else {
@@ -77,15 +80,15 @@ func main() {
 
 func runSelftest() int {
 	failed := false
-	plan := newFFT(synthFFT)
+	plan := core.NewFFT(core.SynthFFT)
 	rng := rand.New(rand.NewSource(42))
-	orig := make([]complex128, synthFFT)
+	orig := make([]complex128, core.SynthFFT)
 	for i := range orig {
 		orig[i] = complex(rng.Float64()*2-1, rng.Float64()*2-1)
 	}
 	work := append([]complex128(nil), orig...)
-	plan.forward(work)
-	plan.inverse(work)
+	plan.Forward(work)
+	plan.Inverse(work)
 	roundErr := 0.0
 	for i := range orig {
 		e := math.Hypot(real(work[i])-real(orig[i]), imag(work[i])-imag(orig[i]))
@@ -93,20 +96,20 @@ func runSelftest() int {
 			roundErr = e
 		}
 	}
-	fmt.Printf("fft roundtrip N=%d max_err=%.3e (limit 1e-12) %s\n", synthFFT, roundErr, passFail(roundErr < 1e-12))
+	fmt.Printf("fft roundtrip N=%d max_err=%.3e (limit 1e-12) %s\n", core.SynthFFT, roundErr, passFail(roundErr < 1e-12))
 	if roundErr >= 1e-12 {
 		failed = true
 	}
-	centers := bandCenters(bandEdges())
-	flat := make([]float64, bandCount)
-	p := ToneParams{
+	centers := core.BandCenters(core.BandEdges())
+	flat := make([]float64, core.BandCount)
+	p := core.ToneParams{
 		HPFHz:          0,
 		HPFSlope:       12,
 		LPFHz:          0,
 		LPFSlope:       24,
 		LowShelfFreq:   0,
 		LowShelfGain:   0,
-		Bells:          defaultBells(),
+		Bells:          core.DefaultBells(),
 		TiltDBPerOct:   6,
 		TiltStart:      1000,
 		HighShelfFreq:  0,
@@ -116,20 +119,20 @@ func runSelftest() int {
 		GuardHigh:      4500,
 		GuardKnee:      0,
 	}
-	samples, ver, err := synthesizeIR(flat, centers, p, 500, 50)
+	samples, ver, err := core.SynthesizeIR(flat, centers, p, 500, 50)
 	if err != nil {
 		fmt.Printf("synth tilt target: FAIL %v\n", err)
 		return 1
 	}
-	measDB, _, _, _ := measureBands(samples, sampleRate)
-	errs := make([]float64, bandCount)
+	measDB, _, _, _ := core.MeasureBands(samples, core.SampleRate)
+	errs := make([]float64, core.BandCount)
 	meanErr := 0.0
 	for i, c := range centers {
 		target := 6 * math.Log2(c/1000)
 		errs[i] = measDB[i] - target
 		meanErr += errs[i]
 	}
-	meanErr /= float64(bandCount)
+	meanErr /= float64(core.BandCount)
 	maxErr := 0.0
 	maxBand := 0
 	for i, e := range errs {
@@ -153,45 +156,45 @@ func runSelftest() int {
 	if !tailOK {
 		failed = true
 	}
-	baseTone := DefaultTone()
-	baseSamples, _, baseErr := synthesizeIR(flat, centers, baseTone, 500, 50)
+	baseTone := core.DefaultTone()
+	baseSamples, _, baseErr := core.SynthesizeIR(flat, centers, baseTone, 500, 50)
 	if baseErr != nil {
 		fmt.Printf("mic base synth: FAIL %v\n", baseErr)
 		return 1
 	}
-	edgeTone := DefaultTone()
+	edgeTone := core.DefaultTone()
 	edgeTone.MicPosition = 1.0
-	edgeSamples, _, edgeErr := synthesizeIR(flat, centers, edgeTone, 500, 50)
+	edgeSamples, _, edgeErr := core.SynthesizeIR(flat, centers, edgeTone, 500, 50)
 	if edgeErr != nil {
 		fmt.Printf("mic edge synth: FAIL %v\n", edgeErr)
 		return 1
 	}
-	edgeRef := octaveBandDB(edgeSamples, sampleRate, 125)
-	baseRef := octaveBandDB(baseSamples, sampleRate, 125)
-	edge5k := octaveBandDB(edgeSamples, sampleRate, 5000) - edgeRef
-	base5k := octaveBandDB(baseSamples, sampleRate, 5000) - baseRef
+	edgeRef := octaveBandDB(edgeSamples, core.SampleRate, 125)
+	baseRef := octaveBandDB(baseSamples, core.SampleRate, 125)
+	edge5k := octaveBandDB(edgeSamples, core.SampleRate, 5000) - edgeRef
+	base5k := octaveBandDB(baseSamples, core.SampleRate, 5000) - baseRef
 	diff5k := edge5k - base5k
 	posHighOK := diff5k <= -6
 	fmt.Printf("mic position=1 5kHz octave band rel 125Hz delta=%.2f dB (limit <=-6) %s\n", diff5k, passFail(posHighOK))
 	if !posHighOK {
 		failed = true
 	}
-	edge500 := octaveBandDB(edgeSamples, sampleRate, 500) - edgeRef
-	base500 := octaveBandDB(baseSamples, sampleRate, 500) - baseRef
+	edge500 := octaveBandDB(edgeSamples, core.SampleRate, 500) - edgeRef
+	base500 := octaveBandDB(baseSamples, core.SampleRate, 500) - baseRef
 	diff500 := edge500 - base500
 	posLowOK := math.Abs(diff500) <= 2
 	fmt.Printf("mic position=1 500Hz octave band rel 125Hz delta=%.2f dB (limit +/-2) %s\n", diff500, passFail(posLowOK))
 	if !posLowOK {
 		failed = true
 	}
-	distTone := DefaultTone()
+	distTone := core.DefaultTone()
 	distTone.MicDistance = 1.0
-	distSamples, _, distErr := synthesizeIR(flat, centers, distTone, 500, 50)
+	distSamples, _, distErr := core.SynthesizeIR(flat, centers, distTone, 500, 50)
 	if distErr != nil {
 		fmt.Printf("mic distance synth: FAIL %v\n", distErr)
 		return 1
 	}
-	tailCount := int(0.04 * float64(sampleRate))
+	tailCount := int(0.04 * float64(core.SampleRate))
 	if tailCount > len(distSamples) {
 		tailCount = len(distSamples)
 	}
@@ -221,22 +224,22 @@ func runSelftest() int {
 	if !distPeakOK {
 		failed = true
 	}
-	pNorm := normalizeTone(baseTone)
-	half := synthFFT / 2
-	binHz := float64(sampleRate) / float64(synthFFT)
+	pNorm := core.NormalizeTone(baseTone)
+	half := core.SynthFFT / 2
+	binHz := float64(core.SampleRate) / float64(core.SynthFFT)
 	legacyLog := make([]float64, half+1)
 	for k := 0; k <= half; k++ {
 		f := float64(k) * binHz
-		legacyLog[k] = dbToLn(interpCurveDB(flat, centers, f) + toneDB(f, pNorm))
+		legacyLog[k] = core.DBToLn(core.InterpCurveDB(flat, centers, f) + core.ToneDB(f, pNorm))
 	}
 	if half >= 1 {
-		legacyLog[0] = legacyLog[1] - dbToLn(6)
+		legacyLog[0] = legacyLog[1] - core.DBToLn(6)
 	}
-	legacyFull := minPhaseImpulse(legacyLog, synthFFT)
-	legacyLen := int(math.Round(500.0 / 1000 * sampleRate))
+	legacyFull := core.MinPhaseImpulse(legacyLog, core.SynthFFT)
+	legacyLen := int(math.Round(500.0 / 1000 * core.SampleRate))
 	legacy := make([]float64, legacyLen)
 	copy(legacy, legacyFull[:legacyLen])
-	legacyFade := int(math.Round(50.0 / 1000 * sampleRate))
+	legacyFade := int(math.Round(50.0 / 1000 * core.SampleRate))
 	for i := 0; i < legacyFade; i++ {
 		idx := legacyLen - legacyFade + i
 		w := 0.5 * (1 + math.Cos(math.Pi*float64(i)/float64(legacyFade-1)))
@@ -248,7 +251,7 @@ func runSelftest() int {
 			lp = a
 		}
 	}
-	lg := math.Pow(10, peakTargetDB/20) / lp
+	lg := math.Pow(10, core.PeakTargetDB/20) / lp
 	for i := range legacy {
 		legacy[i] *= lg
 	}
@@ -265,11 +268,11 @@ func runSelftest() int {
 	if !defaultOK {
 		failed = true
 	}
-	cleanData, cleanErr := demoAssetFS.ReadFile(demoCleanAsset)
+	cleanData, cleanErr := core.DemoAssetFS.ReadFile(core.DemoCleanAsset)
 	var cleanSamples []float64
 	cleanRate := 0
 	if cleanErr == nil {
-		cleanSamples, cleanRate, cleanErr = parseWAVMono(cleanData)
+		cleanSamples, cleanRate, cleanErr = core.ParseWAVMono(cleanData)
 	}
 	if cleanErr != nil {
 		fmt.Printf("demo riff decode FAIL clean=%v\n", cleanErr)
@@ -277,19 +280,19 @@ func runSelftest() int {
 	} else {
 		demoSamples := map[string][]float64{
 			"clean":     cleanSamples,
-			"overdrive": deriveOverdrive(cleanSamples),
-			"dist":      deriveDistortion(cleanSamples),
+			"overdrive": core.DeriveOverdrive(cleanSamples),
+			"dist":      core.DeriveDistortion(cleanSamples),
 		}
 		demoRates := map[string]int{
 			"clean":     cleanRate,
 			"overdrive": cleanRate,
 			"dist":      cleanRate,
 		}
-		for _, variant := range demoVariants {
-			demo := demoSamples[variant.name]
-			demoRate := demoRates[variant.name]
-			demoDur := demoDuration(len(demo))
-			demoLenOK := demoRate == sampleRate && len(demo) >= sampleRate*4 && len(demo) <= sampleRate*8
+		for _, variant := range core.DemoVariants {
+			demo := demoSamples[variant.Name]
+			demoRate := demoRates[variant.Name]
+			demoDur := core.DemoDuration(len(demo))
+			demoLenOK := demoRate == core.SampleRate && len(demo) >= core.SampleRate*4 && len(demo) <= core.SampleRate*8
 			demoZeroOK := len(demo) > 0 && math.Abs(demo[0]) < 1e-3 && math.Abs(demo[len(demo)-1]) < 1e-3
 			demoPeak := 0.0
 			demoFinite := true
@@ -317,11 +320,11 @@ func runSelftest() int {
 			if demoRms > 0 {
 				demoCrest = 20 * math.Log10(demoPeak/demoRms)
 			}
-			fmt.Printf("demo riff %s length=%.3fs samples=%d rate=%d (4-8s) %s\n", variant.name, demoDur, len(demo), demoRate, passFail(demoLenOK))
-			fmt.Printf("demo riff %s loop boundary endpoints %s\n", variant.name, passFail(demoZeroOK))
-			fmt.Printf("demo riff %s peak=%.4f (0.7+/-0.1) %s\n", variant.name, demoPeak, passFail(demoPeakOK))
-			fmt.Printf("demo riff %s rms=%.4f crest=%.2f dB\n", variant.name, demoRms, demoCrest)
-			fmt.Printf("demo riff %s samples finite %s\n", variant.name, passFail(demoFinite))
+			fmt.Printf("demo riff %s length=%.3fs samples=%d rate=%d (4-8s) %s\n", variant.Name, demoDur, len(demo), demoRate, passFail(demoLenOK))
+			fmt.Printf("demo riff %s loop boundary endpoints %s\n", variant.Name, passFail(demoZeroOK))
+			fmt.Printf("demo riff %s peak=%.4f (0.7+/-0.1) %s\n", variant.Name, demoPeak, passFail(demoPeakOK))
+			fmt.Printf("demo riff %s rms=%.4f crest=%.2f dB\n", variant.Name, demoRms, demoCrest)
+			fmt.Printf("demo riff %s samples finite %s\n", variant.Name, passFail(demoFinite))
 			if !demoLenOK || !demoZeroOK || !demoPeakOK || !demoFinite {
 				failed = true
 			}
@@ -336,9 +339,9 @@ func runSelftest() int {
 }
 
 func octaveBandDB(samples []float64, rate int, center float64) float64 {
-	plan := newFFT(synthFFT)
-	mag := realFFTMag(plan, samples)
-	binHz := float64(rate) / float64(synthFFT)
+	plan := core.NewFFT(core.SynthFFT)
+	mag := core.RealFFTMag(plan, samples)
+	binHz := float64(rate) / float64(core.SynthFFT)
 	lo := center / math.Sqrt2
 	hi := center * math.Sqrt2
 	sum := 0.0
@@ -353,7 +356,7 @@ func octaveBandDB(samples []float64, rate int, center float64) float64 {
 	if count == 0 {
 		return -300
 	}
-	return powerToDB(sum / float64(count))
+	return core.PowerToDB(sum / float64(count))
 }
 
 func passFail(ok bool) string {
@@ -381,18 +384,18 @@ func runCompare(args []string) int {
 	}
 	w := tabwriter.NewWriter(os.Stdout, 2, 4, 2, ' ', 0)
 	fmt.Fprint(w, "file\tpeak_dBFS\trms_dBFS")
-	for _, n := range tableNames {
+	for _, n := range core.TableNames {
 		fmt.Fprintf(w, "\t%s", n)
 	}
 	fmt.Fprintln(w)
 	for _, path := range files {
-		samples, rate, err := loadAudioMono(path, ffmpegPath)
+		samples, rate, err := core.LoadAudioMono(path, ffmpegPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "compare %s: %v\n", path, err)
 			return 1
 		}
-		bands, centers, peakDB, rmsDB := measureBands(samples, rate)
-		table := bandTableRel(bands, centers)
+		bands, centers, peakDB, rmsDB := core.MeasureBands(samples, rate)
+		table := core.BandTableRel(bands, centers)
 		fmt.Fprintf(w, "%s\t%.2f\t%.2f", filepath.Base(path), peakDB, rmsDB)
 		for _, v := range table {
 			fmt.Fprintf(w, "\t%.2f", v)
