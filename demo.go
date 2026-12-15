@@ -14,7 +14,7 @@ const (
 	demoBPM         = 90.0
 	demoBeats       = 8
 	demoSlots       = 16
-	demoVersion     = 5
+	demoVersion     = 6
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 )
@@ -26,13 +26,20 @@ const (
 )
 
 const (
-	ksOpenDamping   = 0.9975
-	ksChugDamping   = 0.915
-	ksAccentDamping = 0.940
-	ksOpenBurstLP   = 0.55
-	ksChugBurstLP   = 0.22
-	ksAccentBurstLP = 0.28
-	ksDetuneCents   = 3.0
+	ksOpenDamping    = 0.9975
+	ksChugDamping    = 0.915
+	ksAccentDamping  = 0.940
+	ksOpenBurstLP    = 0.55
+	ksChugBurstLP    = 0.22
+	ksAccentBurstLP  = 0.28
+	ksMaxDetuneCents = 4.0
+	ksPickKMin       = 0.12
+	ksPickKMax       = 0.18
+	ksStrumMinMs     = 8.0
+	ksStrumMaxMs     = 25.0
+	ksVelMin         = 0.8
+	ksVelMax         = 1.25
+	ksOpenReleaseSec = 0.25
 )
 
 type demoVariant struct {
@@ -109,7 +116,27 @@ func (n *ksNoise) next() float64 {
 	return float64(x>>11)/float64(uint64(1)<<53)*2 - 1
 }
 
-func ksAdd(dst []float64, start, dur int, freq, damping, burstLP, amp float64, seed uint64, release int) {
+func (n *ksNoise) unit() float64 {
+	return (n.next() + 1) * 0.5
+}
+
+func (n *ksNoise) rangeF(lo, hi float64) float64 {
+	return lo + (hi-lo)*n.unit()
+}
+
+func ksAdd(dst []float64, start, dur int, freq, damping, burstLP, amp, combK float64, seed uint64, release int) {
+	if start < 0 {
+		start = 0
+	}
+	if start >= len(dst) {
+		return
+	}
+	if start+dur > len(dst) {
+		dur = len(dst) - start
+	}
+	if dur <= 0 {
+		return
+	}
 	period := float64(sampleRate)/freq - 0.5
 	if period < 2 {
 		period = 2
@@ -126,12 +153,25 @@ func ksAdd(dst []float64, start, dur int, freq, damping, burstLP, amp float64, s
 		burst = 1
 	}
 	nz := newKSNoise(seed)
+	burstBuf := make([]float64, burst)
 	lp := 0.0
 	decayScale := 0.35 * float64(burst)
 	for i := 0; i < burst; i++ {
 		env := math.Exp(-float64(i) / decayScale)
 		lp += burstLP * (nz.next() - lp)
-		ring[i%size] = lp * env
+		burstBuf[i] = lp * env
+	}
+	combOff := int(math.Round(combK * float64(ni)))
+	if combOff < 1 {
+		combOff = 1
+	}
+	if combOff < burst {
+		for i := burst - 1; i >= combOff; i-- {
+			burstBuf[i] -= burstBuf[i-combOff]
+		}
+	}
+	for i := 0; i < burst; i++ {
+		ring[i%size] = burstBuf[i]
 	}
 	prevX := 0.0
 	for n := 0; n < dur; n++ {
@@ -163,7 +203,7 @@ func buildDemoRaw() []float64 {
 	slotSamples := total / demoSlots
 	raw := make([]float64, total)
 	gap := int(0.010 * sampleRate)
-	release := int(0.050 * sampleRate)
+	openRelease := int(ksOpenReleaseSec * sampleRate)
 	timeline := demoTimeline()
 	for slot := 0; slot < demoSlots; slot++ {
 		ev := timeline[slot]
@@ -171,52 +211,66 @@ func buildDemoRaw() []float64 {
 		if start >= total {
 			break
 		}
-		fifth := ev.root * 1.498307
-		octave := ev.root * 2
-		if ev.open {
-			dur := total - start
-			parts := []struct {
-				f float64
-				w float64
-			}{
-				{ev.root, 1.0},
-				{fifth, 0.6},
-				{octave, 0.4},
-			}
-			for pi, p := range parts {
-				for di, cents := range []float64{ksDetuneCents, -ksDetuneCents} {
-					f := p.f * math.Pow(2, cents/1200)
-					seed := uint64(slot+1)*1000003 + uint64(pi)*7919 + uint64(di)*104729 + 0x9e3779b97f4a7c15
-					ksAdd(raw, start, dur, f, ksOpenDamping, ksOpenBurstLP, p.w*0.5, seed, release)
-				}
-			}
-			continue
-		}
-		dur := slotSamples - gap
-		if start+dur > total {
-			dur = total - start
-		}
-		wf := 0.32
-		wo := 0.22
-		damping := ksChugDamping
-		burstLP := ksChugBurstLP
-		if ev.accent {
-			wf = 0.62
-			wo = 0.5
-			damping = ksAccentDamping
-			burstLP = ksAccentBurstLP
+		rng := newKSNoise(uint64(slot+1)*0x9e3779b97f4a7c15 + 0x1234567)
+		vel := rng.rangeF(ksVelMin, ksVelMax)
+		onsets := [3]int{start, start, start}
+		for pi := 1; pi < 3; pi++ {
+			delay := int(math.Round(rng.rangeF(ksStrumMinMs, ksStrumMaxMs) / 1000 * float64(sampleRate)))
+			onsets[pi] = onsets[pi-1] + delay
 		}
 		parts := []struct {
 			f float64
 			w float64
 		}{
 			{ev.root, 1.0},
-			{fifth, wf},
-			{octave, wo},
+			{ev.root * 1.498307, 0.55},
+			{ev.root * 2, 0.32},
+		}
+		if ev.open {
+			parts[1].w = 0.6
+			parts[2].w = 0.4
+			for pi, p := range parts {
+				onset := onsets[pi]
+				dur := total - onset
+				if dur <= 0 {
+					continue
+				}
+				for si := 0; si < 2; si++ {
+					cents := rng.rangeF(-ksMaxDetuneCents, ksMaxDetuneCents)
+					combK := rng.rangeF(ksPickKMin, ksPickKMax)
+					f := p.f * math.Pow(2, cents/1200)
+					seed := uint64(slot+1)*1000003 + uint64(pi)*7919 + uint64(si)*104729 + 0x9e3779b97f4a7c15
+					ksAdd(raw, onset, dur, f, ksOpenDamping, ksOpenBurstLP, p.w*0.5*vel, combK, seed, openRelease)
+				}
+			}
+			continue
+		}
+		end := start + slotSamples - gap
+		if end > total {
+			end = total
+		}
+		damping := ksChugDamping
+		burstLP := ksChugBurstLP
+		if ev.accent {
+			parts[1].w = 0.62
+			parts[2].w = 0.5
+			damping = ksAccentDamping
+			burstLP = ksAccentBurstLP
+		} else {
+			parts[1].w = 0.32
+			parts[2].w = 0.22
 		}
 		for pi, p := range parts {
+			onset := onsets[pi]
+			dur := end - onset
+			if dur <= 0 {
+				continue
+			}
+			cents := rng.rangeF(-ksMaxDetuneCents, ksMaxDetuneCents)
+			combK := rng.rangeF(ksPickKMin, ksPickKMax)
+			f := p.f * math.Pow(2, cents/1200)
 			seed := uint64(slot+1)*1000003 + uint64(pi)*7919 + 0x9e3779b97f4a7c15
-			ksAdd(raw, start, dur, p.f, damping, burstLP, p.w, seed, 240)
+			ksAdd(raw, onset, dur, f, damping, burstLP, p.w*vel, combK, seed, 240)
 		}
 	}
 	return raw
