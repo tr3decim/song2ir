@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	demoVersion       = 15
+	demoVersion       = 16
 	demoVersionFile   = "demo-riff.ver"
 	customName        = "demo-custom.wav"
 	demoCleanAsset    = "assets/demo-clean.wav"
@@ -20,7 +20,7 @@ const (
 
 var (
 	odExtraPreGain = 1.5
-	distHPFHz      = 150.0
+	distHPFHz      = 90.0
 	distGain1      = 12.0
 	distMidGainDB  = 3.5
 	distMidHz      = 800.0
@@ -28,7 +28,7 @@ var (
 	distStage2     = 2.5
 	distPresenceDB = 2.5
 	distPresenceHz = 3200.0
-	distLPFHz      = 2200.0
+	distLPFHz      = 7500.0
 )
 
 type demoVariant struct {
