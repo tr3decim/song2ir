@@ -11,17 +11,16 @@ import (
 )
 
 const (
-	demoVersion     = 12
-	demoVersionFile = "demo-riff.ver"
-	customName      = "demo-custom.wav"
-	demoCleanAsset  = "assets/demo-clean.wav"
+	demoVersion       = 13
+	demoVersionFile   = "demo-riff.ver"
+	customName        = "demo-custom.wav"
+	demoCleanAsset    = "assets/demo-clean.wav"
+	demoDistTakeAsset = "assets/demo-dist-take.wav"
 )
 
 var (
-	odPreGain   = 4.5
-	distPreGain = 6.0
-	distStage2  = 3.0
-	distHPFHz   = 80.0
+	odExtraPreGain   = 1.5
+	distExtraPreGain = 3.5
 )
 
 type demoVariant struct {
@@ -43,7 +42,7 @@ var (
 )
 
 func init() {
-	data, err := demoAssetFS.ReadFile(demoCleanAsset)
+	data, err := demoAssetFS.ReadFile(demoDistTakeAsset)
 	if err != nil {
 		return
 	}
@@ -89,42 +88,10 @@ func normalizePeak(raw []float64, target float64) {
 	}
 }
 
-func highpassOnePole(src []float64, fc float64) []float64 {
-	out := make([]float64, len(src))
-	if len(src) == 0 {
-		return out
-	}
-	dt := 1.0 / float64(sampleRate)
-	rc := 1.0 / (2 * math.Pi * fc)
-	alpha := rc / (rc + dt)
-	prevX := src[0]
-	prevY := 0.0
-	for i, x := range src {
-		y := alpha * (prevY + x - prevX)
-		out[i] = y
-		prevX = x
-		prevY = y
-	}
-	return out
-}
-
-func deriveOverdrive(src []float64) []float64 {
+func deriveDrive(src []float64, preGain float64) []float64 {
 	out := make([]float64, len(src))
 	for i, x := range src {
-		out[i] = math.Tanh(odPreGain * x)
-	}
-	applyEdgeFades(out)
-	normalizePeak(out, 0.7)
-	return out
-}
-
-func deriveDistortion(src []float64) []float64 {
-	hp := highpassOnePole(src, distHPFHz)
-	out := make([]float64, len(hp))
-	norm2 := math.Tanh(distStage2)
-	for i, x := range hp {
-		y := math.Tanh(distPreGain * x)
-		out[i] = math.Tanh(distStage2*y) / norm2
+		out[i] = math.Tanh(preGain * x)
 	}
 	applyEdgeFades(out)
 	normalizePeak(out, 0.7)
@@ -202,18 +169,22 @@ func ensureDemoRiffs(dataDir string, force bool) ([]string, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if len(cleanData) <= 44 {
-		return nil, false, errors.New("demo asset invalid")
-	}
-	cleanSamples, rate, err := parseWAVMono(cleanData)
+	distTakeData, err := demoAssetFS.ReadFile(demoDistTakeAsset)
 	if err != nil {
 		return nil, false, err
 	}
-	if rate != sampleRate || len(cleanSamples) == 0 {
+	if len(cleanData) <= 44 || len(distTakeData) <= 44 {
 		return nil, false, errors.New("demo asset invalid")
 	}
-	odSamples := deriveOverdrive(cleanSamples)
-	distSamples := deriveDistortion(cleanSamples)
+	distSamples, rate, err := parseWAVMono(distTakeData)
+	if err != nil {
+		return nil, false, err
+	}
+	if rate != sampleRate || len(distSamples) == 0 {
+		return nil, false, errors.New("demo asset invalid")
+	}
+	odSamples := deriveDrive(distSamples, odExtraPreGain)
+	distSamples = deriveDrive(distSamples, distExtraPreGain)
 	for i, v := range demoVariants {
 		switch v.name {
 		case "clean":

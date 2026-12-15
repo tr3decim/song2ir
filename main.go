@@ -159,19 +159,31 @@ func runSelftest() int {
 	if cleanErr == nil {
 		cleanSamples, cleanRate, cleanErr = parseWAVMono(cleanData)
 	}
-	if cleanErr != nil {
-		fmt.Printf("demo riff clean decode FAIL %v\n", cleanErr)
+	distTakeData, distErr := demoAssetFS.ReadFile(demoDistTakeAsset)
+	var distTakeSamples []float64
+	distRate := 0
+	if distErr == nil {
+		distTakeSamples, distRate, distErr = parseWAVMono(distTakeData)
+	}
+	if cleanErr != nil || distErr != nil {
+		fmt.Printf("demo riff decode FAIL clean=%v dist_take=%v\n", cleanErr, distErr)
 		failed = true
 	} else {
 		demoSamples := map[string][]float64{
 			"clean":     cleanSamples,
-			"overdrive": deriveOverdrive(cleanSamples),
-			"dist":      deriveDistortion(cleanSamples),
+			"overdrive": deriveDrive(distTakeSamples, odExtraPreGain),
+			"dist":      deriveDrive(distTakeSamples, distExtraPreGain),
+		}
+		demoRates := map[string]int{
+			"clean":     cleanRate,
+			"overdrive": distRate,
+			"dist":      distRate,
 		}
 		for _, variant := range demoVariants {
 			demo := demoSamples[variant.name]
+			demoRate := demoRates[variant.name]
 			demoDur := demoDuration(len(demo))
-			demoLenOK := cleanRate == sampleRate && len(demo) >= sampleRate*4 && len(demo) <= sampleRate*8
+			demoLenOK := demoRate == sampleRate && len(demo) >= sampleRate*4 && len(demo) <= sampleRate*8
 			demoZeroOK := len(demo) > 0 && math.Abs(demo[0]) < 1e-3 && math.Abs(demo[len(demo)-1]) < 1e-3
 			demoPeak := 0.0
 			demoFinite := true
@@ -199,7 +211,7 @@ func runSelftest() int {
 			if demoRms > 0 {
 				demoCrest = 20 * math.Log10(demoPeak/demoRms)
 			}
-			fmt.Printf("demo riff %s length=%.3fs samples=%d rate=%d (4-8s) %s\n", variant.name, demoDur, len(demo), cleanRate, passFail(demoLenOK))
+			fmt.Printf("demo riff %s length=%.3fs samples=%d rate=%d (4-8s) %s\n", variant.name, demoDur, len(demo), demoRate, passFail(demoLenOK))
 			fmt.Printf("demo riff %s loop boundary endpoints %s\n", variant.name, passFail(demoZeroOK))
 			fmt.Printf("demo riff %s peak=%.4f (0.7+/-0.1) %s\n", variant.name, demoPeak, passFail(demoPeakOK))
 			fmt.Printf("demo riff %s rms=%.4f crest=%.2f dB\n", variant.name, demoRms, demoCrest)
