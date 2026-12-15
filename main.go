@@ -159,25 +159,19 @@ func runSelftest() int {
 	if cleanErr == nil {
 		cleanSamples, cleanRate, cleanErr = parseWAVMono(cleanData)
 	}
-	distTakeData, distErr := demoAssetFS.ReadFile(demoDistTakeAsset)
-	var distTakeSamples []float64
-	distRate := 0
-	if distErr == nil {
-		distTakeSamples, distRate, distErr = parseWAVMono(distTakeData)
-	}
-	if cleanErr != nil || distErr != nil {
-		fmt.Printf("demo riff decode FAIL clean=%v dist_take=%v\n", cleanErr, distErr)
+	if cleanErr != nil {
+		fmt.Printf("demo riff decode FAIL clean=%v\n", cleanErr)
 		failed = true
 	} else {
 		demoSamples := map[string][]float64{
 			"clean":     cleanSamples,
-			"overdrive": deriveDrive(distTakeSamples, odExtraPreGain),
-			"dist":      deriveDistortion(distTakeSamples),
+			"overdrive": deriveDrive(cleanSamples, odPreGain),
+			"dist":      deriveDistortion(cleanSamples),
 		}
 		demoRates := map[string]int{
 			"clean":     cleanRate,
-			"overdrive": distRate,
-			"dist":      distRate,
+			"overdrive": cleanRate,
+			"dist":      cleanRate,
 		}
 		for _, variant := range demoVariants {
 			demo := demoSamples[variant.name]
