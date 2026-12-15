@@ -3,7 +3,7 @@ const deep = (o) => JSON.parse(JSON.stringify(o));
 const UI_VERSION = '2026-12-15.2';
 const RIFF_TONES = ['clean', 'overdrive', 'dist'];
 const RIFF_TONE_LABELS = { clean: 'clean', overdrive: 'overdriven', dist: 'distorted' };
-const PREVIEW_TARGET_RMS = 0.126;
+const PREVIEW_TARGET_RMS = 0.178;
 const DEFAULT_TONE = {
   hpfHz: 70, hpfSlope: 12, lpfHz: 10500, lpfSlope: 24,
   lowShelfFreq: 160, lowShelfGain: 0,
