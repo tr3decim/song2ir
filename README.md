@@ -210,4 +210,4 @@ ui/                embedded web UI (index.html, app.js, style.css)
 
 ## License
 
-All rights reserved. (Add a LICENSE if you intend to accept contributions.)
+MIT — see [LICENSE](LICENSE).
