@@ -167,11 +167,15 @@ func newPeakingBiquad(f0, q, gainDB float64) *biquad {
 }
 
 func newHighShelfBiquad(f0, gainDB float64) *biquad {
+	return newHighShelfBiquadQ(f0, math.Sqrt2/2, gainDB)
+}
+
+func newHighShelfBiquadQ(f0, q, gainDB float64) *biquad {
 	w0 := 2 * math.Pi * f0 / float64(sampleRate)
 	cosw := math.Cos(w0)
 	sinw := math.Sin(w0)
 	A := math.Pow(10, gainDB/40)
-	alpha := sinw / 2 * math.Sqrt2
+	alpha := sinw / (2 * q)
 	sqA := math.Sqrt(A)
 	b0 := A * ((A + 1) + (A-1)*cosw + 2*sqA*alpha)
 	b1 := -2 * A * ((A - 1) + (A+1)*cosw)
@@ -180,6 +184,27 @@ func newHighShelfBiquad(f0, gainDB float64) *biquad {
 	a1 := 2 * ((A - 1) - (A+1)*cosw)
 	a2 := (A + 1) - (A-1)*cosw - 2*sqA*alpha
 	return newBiquad(b0, b1, b2, a0, a1, a2)
+}
+
+func biquadMagDB(f *biquad, hz float64) float64 {
+	if hz <= 0 {
+		return 0
+	}
+	w := 2 * math.Pi * hz / float64(sampleRate)
+	c1 := math.Cos(w)
+	s1 := math.Sin(w)
+	c2 := math.Cos(2 * w)
+	s2 := math.Sin(2 * w)
+	numRe := f.b0 + f.b1*c1 + f.b2*c2
+	numIm := -f.b1*s1 - f.b2*s2
+	denRe := 1 + f.a1*c1 + f.a2*c2
+	denIm := -f.a1*s1 - f.a2*s2
+	num := math.Hypot(numRe, numIm)
+	den := math.Hypot(denRe, denIm)
+	if den <= 1e-15 || num <= 1e-15 {
+		return -240
+	}
+	return 20 * math.Log10(num/den)
 }
 
 func newLowpassBiquad(f0, q float64) *biquad {

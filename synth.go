@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"math"
+	"math/rand"
 )
 
 type SynthVerification struct {
@@ -127,12 +128,84 @@ func synthesizeIR(spectrum []float64, centers []float64, p ToneParams, lengthMs,
 	for i := range out {
 		out[i] *= gain
 	}
+	out = applyRoomTail(out, p.MicDistance, n)
 	ver := SynthVerification{
 		PeakSample:      peakIdx,
 		EnergyAfter50ms: ratio,
-		LengthSamples:   lengthSamples,
+		LengthSamples:   len(out),
 		FadeSamples:     fadeSamples,
 		PeakDB:          peakTargetDB,
 	}
 	return out, ver, nil
+}
+
+func applyRoomTail(out []float64, d float64, capSamples int) []float64 {
+	if d <= 0 {
+		return out
+	}
+	tailMs := 20 + 60*d
+	tailLen := int(math.Round(tailMs / 1000 * float64(sampleRate)))
+	if tailLen < 1 {
+		tailLen = 1
+	}
+	maxAdd := capSamples - len(out)
+	if maxAdd <= 0 {
+		return out
+	}
+	if tailLen > maxAdd {
+		tailLen = maxAdd
+	}
+	rng := rand.New(rand.NewSource(1337))
+	noise := make([]float64, tailLen)
+	for i := range noise {
+		noise[i] = rng.Float64()*2 - 1
+	}
+	fc := 3500 - 1500*d
+	runBiquad(noise, newLowpassBiquad(fc, 0.7071067811865476))
+	denom := float64(tailLen)
+	if tailLen > 1 {
+		denom = float64(tailLen - 1)
+	}
+	for i := range noise {
+		noise[i] *= math.Exp(-6 * float64(i) / denom)
+	}
+	fadeLen := int(0.005 * float64(sampleRate))
+	if fadeLen > tailLen/4 {
+		fadeLen = tailLen / 4
+	}
+	for i := 0; i < fadeLen; i++ {
+		idx := tailLen - fadeLen + i
+		w := 0.0
+		if fadeLen > 1 {
+			w = 0.5 * (1 + math.Cos(math.Pi*float64(i)/float64(fadeLen-1)))
+		}
+		noise[idx] *= w
+	}
+	tailPeak := 0.0
+	for _, v := range noise {
+		if a := math.Abs(v); a > tailPeak {
+			tailPeak = a
+		}
+	}
+	if tailPeak <= 0 {
+		return out
+	}
+	mainPeak := 0.0
+	for _, v := range out {
+		if a := math.Abs(v); a > mainPeak {
+			mainPeak = a
+		}
+	}
+	if mainPeak <= 0 {
+		return out
+	}
+	relDB := -24 + 8*d
+	target := mainPeak * math.Pow(10, relDB/20)
+	scale := target / tailPeak
+	res := make([]float64, len(out)+tailLen)
+	copy(res, out)
+	for i, v := range noise {
+		res[len(out)+i] = v * scale
+	}
+	return res
 }

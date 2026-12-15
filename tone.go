@@ -28,6 +28,8 @@ type ToneParams struct {
 	GuardLow       float64 `json:"guardLow"`
 	GuardHigh      float64 `json:"guardHigh"`
 	GuardKnee      float64 `json:"guardKnee"`
+	MicPosition    float64 `json:"micPosition"`
+	MicDistance    float64 `json:"micDistance"`
 }
 
 type Preset struct {
@@ -149,6 +151,8 @@ func normalizeTone(p ToneParams) ToneParams {
 	p.GuardLow = clampTone(p.GuardLow, 20, 8000, d.GuardLow)
 	p.GuardHigh = clampTone(p.GuardHigh, 100, 20000, d.GuardHigh)
 	p.GuardKnee = clampTone(p.GuardKnee, 0, 24, d.GuardKnee)
+	p.MicPosition = micUnit(p.MicPosition)
+	p.MicDistance = micUnit(p.MicDistance)
 	if len(p.Bells) < 4 {
 		bells := make([]Bell, 4)
 		for i := 0; i < 4; i++ {
@@ -192,6 +196,13 @@ func normalizeTone(p ToneParams) ToneParams {
 		p.GuardHigh = 4500
 	}
 	return p
+}
+
+func micUnit(v float64) float64 {
+	if !isFinite(v) || v < 0 || v > 1 {
+		return 0
+	}
+	return v
 }
 
 func builtinPresets() []Preset {
@@ -313,6 +324,16 @@ func toneDB(f float64, p ToneParams) float64 {
 	return db
 }
 
+func micPositionDB(f, p float64) float64 {
+	if p <= 0 || f <= 0 {
+		return 0
+	}
+	fc := 9000 - 6500*p
+	lp := newLowpassBiquad(fc, 0.7071067811865476)
+	hs := newHighShelfBiquadQ(6000, 0.7, -3.0*p)
+	return biquadMagDB(lp, f) + biquadMagDB(hs, f)
+}
+
 func shapeLogMag(spectrum []float64, centers []float64, p ToneParams, n int) []float64 {
 	p = normalizeTone(p)
 	half := n / 2
@@ -320,7 +341,7 @@ func shapeLogMag(spectrum []float64, centers []float64, p ToneParams, n int) []f
 	binHz := float64(sampleRate) / float64(n)
 	for k := 0; k <= half; k++ {
 		f := float64(k) * binHz
-		db := interpCurveDB(spectrum, centers, f) + toneDB(f, p)
+		db := interpCurveDB(spectrum, centers, f) + toneDB(f, p) + micPositionDB(f, p.MicPosition)
 		logmag[k] = dbToLn(db)
 	}
 	if half >= 1 {

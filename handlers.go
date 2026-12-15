@@ -460,6 +460,7 @@ func (a *App) handleSynth(w http.ResponseWriter, r *http.Request) {
 		"rmsDb":         rmsDB,
 		"verification":  ver,
 		"params":        p,
+		"micApplied":    true,
 		"lengthMs":      effLengthMs,
 		"fadeMs":        effFadeMs,
 		"lengthSamples": ver.LengthSamples,

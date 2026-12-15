@@ -96,7 +96,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 4. **Preview** — hear the IR:
    - **Demo riff (built-in)** — an embedded recording of a real guitar (the clean take), loopable, in three tone variants all derived from it: clean (copied verbatim), overdrive (clean take through an overdrive-pedal chain: 150 Hz HPF, 20x pre-gain into tanh, 800 Hz +3.5 dB mid hump, 6.5 kHz LPF), distorted (clean take through a pedal chain: 90 Hz HPF, 900 Hz +5 dB mid boost, 25x pre-gain into a hard clamp at 0.35, 3.2 kHz +3.5 dB presence shelf, 1.5 tanh corner rounding, 7.5 kHz 2-pole LPF); no synthesized strings, and the distortion take is no longer used as a source
    - **Custom file** — loop any audio file through the IR
-   - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
+   - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency); live input requests the raw microphone with browser DSP disabled (echo cancellation, noise suppression, auto gain) and creates the AudioContext with latencyHint 'interactive'
    - The IR **hot-swaps** on every parameter change — audible immediately.
    - **Feedback guard**: live monitor is OFF until you explicitly enable it; output device is selectable; `Esc` kills the monitor.
 

@@ -153,6 +153,118 @@ func runSelftest() int {
 	if !tailOK {
 		failed = true
 	}
+	baseTone := DefaultTone()
+	baseSamples, _, baseErr := synthesizeIR(flat, centers, baseTone, 500, 50)
+	if baseErr != nil {
+		fmt.Printf("mic base synth: FAIL %v\n", baseErr)
+		return 1
+	}
+	edgeTone := DefaultTone()
+	edgeTone.MicPosition = 1.0
+	edgeSamples, _, edgeErr := synthesizeIR(flat, centers, edgeTone, 500, 50)
+	if edgeErr != nil {
+		fmt.Printf("mic edge synth: FAIL %v\n", edgeErr)
+		return 1
+	}
+	edgeRef := octaveBandDB(edgeSamples, sampleRate, 125)
+	baseRef := octaveBandDB(baseSamples, sampleRate, 125)
+	edge5k := octaveBandDB(edgeSamples, sampleRate, 5000) - edgeRef
+	base5k := octaveBandDB(baseSamples, sampleRate, 5000) - baseRef
+	diff5k := edge5k - base5k
+	posHighOK := diff5k <= -6
+	fmt.Printf("mic position=1 5kHz octave band rel 125Hz delta=%.2f dB (limit <=-6) %s\n", diff5k, passFail(posHighOK))
+	if !posHighOK {
+		failed = true
+	}
+	edge500 := octaveBandDB(edgeSamples, sampleRate, 500) - edgeRef
+	base500 := octaveBandDB(baseSamples, sampleRate, 500) - baseRef
+	diff500 := edge500 - base500
+	posLowOK := math.Abs(diff500) <= 2
+	fmt.Printf("mic position=1 500Hz octave band rel 125Hz delta=%.2f dB (limit +/-2) %s\n", diff500, passFail(posLowOK))
+	if !posLowOK {
+		failed = true
+	}
+	distTone := DefaultTone()
+	distTone.MicDistance = 1.0
+	distSamples, _, distErr := synthesizeIR(flat, centers, distTone, 500, 50)
+	if distErr != nil {
+		fmt.Printf("mic distance synth: FAIL %v\n", distErr)
+		return 1
+	}
+	tailCount := int(0.04 * float64(sampleRate))
+	if tailCount > len(distSamples) {
+		tailCount = len(distSamples)
+	}
+	tailSum := 0.0
+	for i := len(distSamples) - tailCount; i < len(distSamples); i++ {
+		tailSum += distSamples[i] * distSamples[i]
+	}
+	tailRMS := math.Sqrt(tailSum / float64(tailCount))
+	distTailOK := tailRMS > 0
+	fmt.Printf("mic distance=1 last 40ms rms=%.3e (limit >0) %s\n", tailRMS, passFail(distTailOK))
+	if !distTailOK {
+		failed = true
+	}
+	peakOf := func(buf []float64) float64 {
+		m := 0.0
+		for _, v := range buf {
+			if a := math.Abs(v); a > m {
+				m = a
+			}
+		}
+		return m
+	}
+	basePeak := peakOf(baseSamples)
+	distPeak := peakOf(distSamples)
+	distPeakOK := math.Abs(distPeak-basePeak) < 1e-12
+	fmt.Printf("mic distance=1 peak=%.9f base=%.9f (unchanged) %s\n", distPeak, basePeak, passFail(distPeakOK))
+	if !distPeakOK {
+		failed = true
+	}
+	pNorm := normalizeTone(baseTone)
+	half := synthFFT / 2
+	binHz := float64(sampleRate) / float64(synthFFT)
+	legacyLog := make([]float64, half+1)
+	for k := 0; k <= half; k++ {
+		f := float64(k) * binHz
+		legacyLog[k] = dbToLn(interpCurveDB(flat, centers, f) + toneDB(f, pNorm))
+	}
+	if half >= 1 {
+		legacyLog[0] = legacyLog[1] - dbToLn(6)
+	}
+	legacyFull := minPhaseImpulse(legacyLog, synthFFT)
+	legacyLen := int(math.Round(500.0 / 1000 * sampleRate))
+	legacy := make([]float64, legacyLen)
+	copy(legacy, legacyFull[:legacyLen])
+	legacyFade := int(math.Round(50.0 / 1000 * sampleRate))
+	for i := 0; i < legacyFade; i++ {
+		idx := legacyLen - legacyFade + i
+		w := 0.5 * (1 + math.Cos(math.Pi*float64(i)/float64(legacyFade-1)))
+		legacy[idx] *= w
+	}
+	lp := 0.0
+	for _, v := range legacy {
+		if a := math.Abs(v); a > lp {
+			lp = a
+		}
+	}
+	lg := math.Pow(10, peakTargetDB/20) / lp
+	for i := range legacy {
+		legacy[i] *= lg
+	}
+	defaultOK := len(legacy) == len(baseSamples)
+	if defaultOK {
+		for i := range legacy {
+			if legacy[i] != baseSamples[i] {
+				defaultOK = false
+				break
+			}
+		}
+	}
+	fmt.Printf("mic defaults 0/0 byte-identical to pre-feature IR %s\n", passFail(defaultOK))
+	if !defaultOK {
+		failed = true
+	}
 	cleanData, cleanErr := demoAssetFS.ReadFile(demoCleanAsset)
 	var cleanSamples []float64
 	cleanRate := 0
@@ -221,6 +333,27 @@ func runSelftest() int {
 	}
 	fmt.Println("SELFTEST OK")
 	return 0
+}
+
+func octaveBandDB(samples []float64, rate int, center float64) float64 {
+	plan := newFFT(synthFFT)
+	mag := realFFTMag(plan, samples)
+	binHz := float64(rate) / float64(synthFFT)
+	lo := center / math.Sqrt2
+	hi := center * math.Sqrt2
+	sum := 0.0
+	count := 0
+	for k := 1; k < len(mag); k++ {
+		f := float64(k) * binHz
+		if f >= lo && f < hi {
+			sum += mag[k] * mag[k]
+			count++
+		}
+	}
+	if count == 0 {
+		return -300
+	}
+	return powerToDB(sum / float64(count))
 }
 
 func passFail(ok bool) string {

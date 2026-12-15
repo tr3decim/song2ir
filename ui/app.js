@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const deep = (o) => JSON.parse(JSON.stringify(o));
-const UI_VERSION = '2026-12-15.2';
+const UI_VERSION = '2026-12-15.4';
 const RIFF_TONES = ['clean', 'overdrive', 'dist'];
 const RIFF_TONE_LABELS = { clean: 'clean', overdrive: 'overdriven', dist: 'distorted' };
 const PREVIEW_TARGET_RMS = 0.224;
@@ -15,7 +15,8 @@ const DEFAULT_TONE = {
   ],
   tiltDbPerOct: 0, tiltStart: 500,
   highShelfFreq: 8000, highShelfGain: 0,
-  guardThreshold: -30, guardLow: 300, guardHigh: 4500, guardKnee: 3
+  guardThreshold: -30, guardLow: 300, guardHigh: 4500, guardKnee: 3,
+  micPosition: 0, micDistance: 0
 };
 const state = {
   project: null, uploadedPath: null, spectrum: null, history: [], selectedIRs: new Set(),
@@ -65,6 +66,9 @@ function normalizeTone(p) {
     return b;
   });
   if (!(out.tiltStart > 0)) out.tiltStart = 500;
+  const micUnit = (v) => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 1 ? v : 0);
+  out.micPosition = micUnit(out.micPosition);
+  out.micDistance = micUnit(out.micDistance);
   return out;
 }
 function getParams() { return normalizeTone(deep(state.tone)); }
@@ -72,7 +76,10 @@ function syncControlValues() {
   document.querySelectorAll('#toneControls [data-path]').forEach((el) => {
     const path = el.dataset.path;
     const val = path.startsWith('synth.') ? getPath(state.synthOpts, path.slice(6)) : getPath(state.tone, path);
-    if (val !== undefined) el.value = String(val);
+    if (val !== undefined) {
+      if (path === 'micPosition' || path === 'micDistance') el.value = String(Math.round(val * 100));
+      else el.value = String(val);
+    }
   });
 }
 function setTone(p, markDirty) {
@@ -107,6 +114,10 @@ function buildControls() {
       { path: 'guardHigh', label: 'High edge', unit: 'Hz', type: 'number', min: 1000, max: 12000, step: 100 },
       { path: 'guardKnee', label: 'Knee', unit: 'dB', type: 'number', min: 0, max: 12, step: 0.5 }
     ] },
+    { title: 'Microphone', micPresets: true, desc: 'Simulates where a mic sits on a real cab: toward the edge = darker and smoother, pulled back = roomier. Defaults (center/close) = classic tight tone.', controls: [
+      { path: 'micPosition', label: 'Position', unit: '% (0 center → 100 edge)', type: 'range', min: 0, max: 100, step: 1 },
+      { path: 'micDistance', label: 'Distance', unit: '% (0 close → 100 room)', type: 'range', min: 0, max: 100, step: 1 }
+    ] },
     { title: 'Synthesis', desc: 'IR file settings — 500 ms length and 50 ms fade are standard for guitar cabs; change only if your loader needs it.', controls: [
       { path: 'synth.lengthMs', label: 'Length', unit: 'ms', type: 'number', min: 50, max: 680, step: 10 },
       { path: 'synth.fadeMs', label: 'Fade', unit: 'ms', type: 'number', min: 0, max: 200, step: 1 }
@@ -117,9 +128,17 @@ function buildControls() {
   const ctrlHtml = (c) => {
     const input = c.type === 'select'
       ? `<select data-path="${c.path}">${c.options.map((o) => `<option value="${o}">${o}</option>`).join('')}</select>`
-      : `<input data-path="${c.path}" type="number" min="${c.min}" max="${c.max}" step="${c.step}">`;
+      : c.type === 'range'
+        ? `<input data-path="${c.path}" type="range" min="${c.min}" max="${c.max}" step="${c.step}">`
+        : `<input data-path="${c.path}" type="number" min="${c.min}" max="${c.max}" step="${c.step}">`;
     return `<label class="ctrl"><span>${c.label} <span class="unit">${c.unit || ''}</span></span>${input}</label>`;
   };
+  const MIC_PRESETS = [
+    { name: 'Center', pos: 0, dist: 0 },
+    { name: 'Off-axis', pos: 45, dist: 15 },
+    { name: 'Edge', pos: 100, dist: 25 },
+    { name: 'Room', pos: 60, dist: 100 }
+  ];
   groups.forEach((g) => {
     const div = document.createElement('div');
     div.className = 'tone-group';
@@ -127,6 +146,9 @@ function buildControls() {
     const descs = Array.isArray(g.desc) ? g.desc : (g.desc ? [g.desc] : []);
     descs.forEach((d) => { html += `<div class="small muted">${escapeHtml(d)}</div>`; });
     if (g.note) html += `<div class="small muted guard-note" title="${escapeHtml(g.note)}">${escapeHtml(g.note)}</div>`;
+    if (g.micPresets) {
+      html += `<label class="ctrl"><span>Preset</span><select id="micPreset">${MIC_PRESETS.map((m, i) => `<option value="${i}">${escapeHtml(m.name)} (${m.pos}/${m.dist})</option>`).join('')}</select></label>`;
+    }
     if (g.bells) {
       for (let i = 0; i < 4; i++) {
         html += `<div class="bell-box"><div class="small muted">Bell ${i + 1}</div>` +
@@ -142,6 +164,17 @@ function buildControls() {
   });
   root.addEventListener('input', onControlEvent);
   root.addEventListener('change', onControlEvent);
+  const micSel = $('micPreset');
+  if (micSel) {
+    micSel.addEventListener('change', () => {
+      const m = MIC_PRESETS[Number(micSel.value)];
+      if (!m) return;
+      state.tone.micPosition = m.pos / 100;
+      state.tone.micDistance = m.dist / 100;
+      syncControlValues();
+      onToneChanged();
+    });
+  }
   syncControlValues();
 }
 function onControlEvent(e) {
@@ -151,6 +184,7 @@ function onControlEvent(e) {
   const val = Number(el.value);
   if (!Number.isFinite(val)) return;
   if (path.startsWith('synth.')) setPath(state.synthOpts, path.slice(6), val);
+  else if (path === 'micPosition' || path === 'micDistance') setPath(state.tone, path, val / 100);
   else setPath(state.tone, path, val);
   onToneChanged();
 }
@@ -571,7 +605,7 @@ async function doSynthesize() {
     if (token === state.audio.irToken) {
       const buffer = await loadBufferFromURL(resp.url);
       if (token === state.audio.irToken) {
-        applyIRBuffer(buffer, !state.audio.convChain);
+        applyIRBuffer(buffer, !state.audio.convChain, resp.micApplied ? null : JSON.parse(paramsSnapshot));
         state.lastWaveBuffer = buffer;
         drawWaveform(buffer);
         const sameParams = JSON.stringify(getParams()) === paramsSnapshot && JSON.stringify(state.synthOpts) === optsSnapshot;
@@ -635,8 +669,24 @@ function ensureAudio() {
     state.audio.masterGain.connect(state.audio.limiter);
     state.audio.limiter.connect(ctx.destination);
     state.audio.inputData = new Uint8Array(state.audio.analyser.frequencyBinCount);
+    updateLatencyInfo();
   }
   return state.audio.ctx;
+}
+function updateLatencyInfo() {
+  const el = $('latencyInfo');
+  if (!el) return;
+  const ctx = state.audio.ctx;
+  if (!ctx) { el.classList.add('hidden'); return; }
+  const base = ctx.baseLatency;
+  const out = ctx.outputLatency;
+  if (typeof base !== 'number' || typeof out !== 'number' || !isFinite(base) || !isFinite(out)) {
+    el.classList.add('hidden');
+    return;
+  }
+  const ms = base * 1000 + out * 1000;
+  el.textContent = `latency ~${ms.toFixed(1)} ms`;
+  el.classList.remove('hidden');
 }
 async function resumeAudio() {
   const ctx = ensureAudio();
@@ -750,9 +800,111 @@ async function refreshCompGain() {
   if (token !== a.compToken || a.convChain !== chain) return;
   setConvComp(chain, comp);
 }
-function applyIRBuffer(buffer, immediate) {
+function makeBiquad(b0, b1, b2, a0, a1, a2) {
+  return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0, z1: 0, z2: 0 };
+}
+function lowpassCoeffs(f0, q, rate) {
+  const w0 = 2 * Math.PI * f0 / rate;
+  const cosw = Math.cos(w0), sinw = Math.sin(w0);
+  const alpha = sinw / (2 * q);
+  return makeBiquad((1 - cosw) / 2, 1 - cosw, (1 - cosw) / 2, 1 + alpha, -2 * cosw, 1 - alpha);
+}
+function highShelfCoeffs(f0, q, gainDB, rate) {
+  const w0 = 2 * Math.PI * f0 / rate;
+  const cosw = Math.cos(w0), sinw = Math.sin(w0);
+  const A = Math.pow(10, gainDB / 40);
+  const alpha = sinw / (2 * q);
+  const sqA = Math.sqrt(A);
+  const b0 = A * ((A + 1) + (A - 1) * cosw + 2 * sqA * alpha);
+  const b1 = -2 * A * ((A - 1) + (A + 1) * cosw);
+  const b2 = A * ((A + 1) + (A - 1) * cosw - 2 * sqA * alpha);
+  const a0 = (A + 1) - (A - 1) * cosw + 2 * sqA * alpha;
+  const a1 = 2 * ((A - 1) - (A + 1) * cosw);
+  const a2 = (A + 1) - (A - 1) * cosw - 2 * sqA * alpha;
+  return makeBiquad(b0, b1, b2, a0, a1, a2);
+}
+function processBiquad(input, f) {
+  const out = new Float32Array(input.length);
+  let z1 = 0, z2 = 0;
+  for (let i = 0; i < input.length; i++) {
+    const x = input[i];
+    const y = f.b0 * x + z1;
+    z1 = f.b1 * x - f.a1 * y + z2;
+    z2 = f.b2 * x - f.a2 * y;
+    out[i] = y;
+  }
+  return out;
+}
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return function () {
+    t += 0x6D2B79F5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function applyMicProcessing(buffer, params) {
+  const pos = params && typeof params.micPosition === 'number' && params.micPosition > 0 ? Math.min(1, params.micPosition) : 0;
+  const dist = params && typeof params.micDistance === 'number' && params.micDistance > 0 ? Math.min(1, params.micDistance) : 0;
+  if (!(pos > 0) && !(dist > 0)) return buffer;
+  const rate = buffer.sampleRate;
+  const channels = buffer.numberOfChannels;
+  const mainLen = buffer.length;
+  const maxLen = 32768;
+  let tailLen = 0;
+  if (dist > 0) {
+    tailLen = Math.round((20 + 60 * dist) / 1000 * rate);
+    if (tailLen < 1) tailLen = 1;
+    const maxAdd = maxLen - mainLen;
+    if (maxAdd <= 0) tailLen = 0;
+    else if (tailLen > maxAdd) tailLen = maxAdd;
+  }
+  const outLen = mainLen + tailLen;
+  const ctx = ensureAudio();
+  const out = ctx.createBuffer(channels, outLen, rate);
+  for (let ch = 0; ch < channels; ch++) {
+    let data = buffer.getChannelData(ch);
+    if (pos > 0) {
+      const lp = lowpassCoeffs(9000 - 6500 * pos, 0.7071067811865476, rate);
+      const hs = highShelfCoeffs(6000, 0.7, -3.0 * pos, rate);
+      data = processBiquad(processBiquad(data, lp), hs);
+    }
+    const dest = out.getChannelData(ch);
+    dest.set(data.subarray(0, Math.min(mainLen, data.length)));
+    if (tailLen > 0) {
+      let mainPeak = 0;
+      for (let i = 0; i < mainLen; i++) { const a = Math.abs(data[i]); if (a > mainPeak) mainPeak = a; }
+      if (mainPeak > 0) {
+        const rng = mulberry32(1337 + ch);
+        const noise = new Float32Array(tailLen);
+        for (let i = 0; i < tailLen; i++) noise[i] = rng() * 2 - 1;
+        const filtered = processBiquad(noise, lowpassCoeffs(3500 - 1500 * dist, 0.7071067811865476, rate));
+        const denom = tailLen > 1 ? tailLen - 1 : 1;
+        for (let i = 0; i < tailLen; i++) filtered[i] *= Math.exp(-6 * i / denom);
+        let fadeLen = Math.round(0.005 * rate);
+        if (fadeLen > Math.floor(tailLen / 4)) fadeLen = Math.floor(tailLen / 4);
+        for (let i = 0; i < fadeLen; i++) {
+          const idx = tailLen - fadeLen + i;
+          const w = fadeLen > 1 ? 0.5 * (1 + Math.cos(Math.PI * i / (fadeLen - 1))) : 0;
+          filtered[idx] *= w;
+        }
+        let tailPeak = 0;
+        for (let i = 0; i < tailLen; i++) { const a = Math.abs(filtered[i]); if (a > tailPeak) tailPeak = a; }
+        if (tailPeak > 0) {
+          const relDB = -24 + 8 * dist;
+          const scale = mainPeak * Math.pow(10, relDB / 20) / tailPeak;
+          for (let i = 0; i < tailLen; i++) dest[mainLen + i] = filtered[i] * scale;
+        }
+      }
+    }
+  }
+  return out;
+}
+function applyIRBuffer(buffer, immediate, micParams) {
   const a = state.audio;
   const ctx = ensureAudio();
+  if (micParams) buffer = applyMicProcessing(buffer, micParams);
   const newConv = ctx.createConvolver();
   newConv.normalize = false;
   newConv.buffer = buffer;
@@ -795,7 +947,7 @@ async function fetchLiveIR(immediate) {
   const buffer = await loadBufferFromURL(resp.url);
   if (token !== state.audio.irToken) return resp;
   renderBandTable(resp);
-  applyIRBuffer(buffer, !!immediate);
+  applyIRBuffer(buffer, !!immediate, resp.micApplied ? null : JSON.parse(paramsSnapshot));
   state.lastWaveBuffer = buffer;
   drawWaveform(buffer);
   const sameParams = JSON.stringify(getParams()) === paramsSnapshot && JSON.stringify(state.synthOpts) === optsSnapshot;
@@ -985,6 +1137,7 @@ async function enableMonitor() {
     $('monitorDisable').disabled = false;
     $('monitorState').textContent = 'Live input ON — you are hearing yourself through the IR';
     updateInputLabel();
+    updateLatencyInfo();
     setPreview('live input → convolver → output');
     await enumerateOutputs();
   } catch (e) {
@@ -1006,6 +1159,7 @@ function disableMonitor() {
   $('monitorDisable').disabled = true;
   $('monitorState').textContent = 'Live input off — enable it to hear your guitar';
   updateInputLabel();
+  updateLatencyInfo();
   if (!state.audio.riffPlaying) {
     setPreview('preview idle');
     drawInputSpectrumIdle();
