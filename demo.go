@@ -14,7 +14,7 @@ const (
 	demoBPM         = 90.0
 	demoBeats       = 8
 	demoSlots       = 16
-	demoVersion     = 6
+	demoVersion     = 7
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 )
@@ -29,9 +29,10 @@ const (
 	ksOpenDamping    = 0.9975
 	ksChugDamping    = 0.915
 	ksAccentDamping  = 0.940
+	ksLoopLPHz       = 4500.0
 	ksOpenBurstLP    = 0.55
-	ksChugBurstLP    = 0.22
-	ksAccentBurstLP  = 0.28
+	ksChugBurstLP    = 0.35
+	ksAccentBurstLP  = 0.40
 	ksMaxDetuneCents = 4.0
 	ksPickKMin       = 0.12
 	ksPickKMax       = 0.18
@@ -137,7 +138,9 @@ func ksAdd(dst []float64, start, dur int, freq, damping, burstLP, amp, combK flo
 	if dur <= 0 {
 		return
 	}
-	period := float64(sampleRate)/freq - 0.5
+	loopA := math.Exp(-2 * math.Pi * ksLoopLPHz / float64(sampleRate))
+	loopDelay := (1 - loopA) / loopA
+	period := float64(sampleRate)/freq - loopDelay
 	if period < 2 {
 		period = 2
 	}
@@ -173,7 +176,7 @@ func ksAdd(dst []float64, start, dur int, freq, damping, burstLP, amp, combK flo
 	for i := 0; i < burst; i++ {
 		ring[i%size] = burstBuf[i]
 	}
-	prevX := 0.0
+	prevLp := 0.0
 	for n := 0; n < dur; n++ {
 		var y float64
 		if n < ni {
@@ -183,8 +186,8 @@ func ksAdd(dst []float64, start, dur int, freq, damping, burstLP, amp, combK flo
 			v0 := ring[i0%size]
 			v1 := ring[(i0-1+size)%size]
 			x := (1-frac)*v0 + frac*v1
-			y = damping * 0.5 * (x + prevX)
-			prevX = x
+			prevLp = loopA*x + (1-loopA)*prevLp
+			y = damping * prevLp
 			ring[n%size] = y
 		}
 		if math.IsNaN(y) || math.IsInf(y, 0) || y > 4 || y < -4 {
