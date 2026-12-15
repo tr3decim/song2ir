@@ -154,10 +154,21 @@ func runSelftest() int {
 		failed = true
 	}
 	for _, variant := range demoVariants {
-		demo := generateDemoRiff(variant)
+		data, err := demoAssetFS.ReadFile(variant.asset)
+		if err != nil {
+			fmt.Printf("demo riff %s read FAIL %v\n", variant.name, err)
+			failed = true
+			continue
+		}
+		demo, demoRate, err := parseWAVMono(data)
+		if err != nil {
+			fmt.Printf("demo riff %s decode FAIL %v\n", variant.name, err)
+			failed = true
+			continue
+		}
 		demoDur := demoDuration(len(demo))
-		demoLenOK := len(demo) >= sampleRate*4 && len(demo) <= sampleRate*8
-		demoZeroOK := len(demo) > 0 && math.Abs(demo[0]) < 1e-12 && math.Abs(demo[len(demo)-1]) < 1e-12
+		demoLenOK := demoRate == sampleRate && len(demo) >= sampleRate*4 && len(demo) <= sampleRate*8
+		demoZeroOK := len(demo) > 0 && math.Abs(demo[0]) < 1e-3 && math.Abs(demo[len(demo)-1]) < 1e-3
 		demoPeak := 0.0
 		demoFinite := true
 		for _, v := range demo {
@@ -180,8 +191,8 @@ func runSelftest() int {
 			}
 			demoRms = math.Sqrt(sum / float64(len(demo)))
 		}
-		fmt.Printf("demo riff %s length=%.3fs samples=%d (4-8s) %s\n", variant.name, demoDur, len(demo), passFail(demoLenOK))
-		fmt.Printf("demo riff %s loop boundary zero-crossing %s\n", variant.name, passFail(demoZeroOK))
+		fmt.Printf("demo riff %s length=%.3fs samples=%d rate=%d (4-8s) %s\n", variant.name, demoDur, len(demo), demoRate, passFail(demoLenOK))
+		fmt.Printf("demo riff %s loop boundary endpoints %s\n", variant.name, passFail(demoZeroOK))
 		fmt.Printf("demo riff %s peak=%.4f (0.7+/-0.1) %s\n", variant.name, demoPeak, passFail(demoPeakOK))
 		fmt.Printf("demo riff %s rms=%.4f\n", variant.name, demoRms)
 		fmt.Printf("demo riff %s samples finite %s\n", variant.name, passFail(demoFinite))

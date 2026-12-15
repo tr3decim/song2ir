@@ -644,8 +644,6 @@ func demoInfo(regenerated bool, urlSuffix string) map[string]interface{} {
 		"name":        demoVariantFile("dist"),
 		"sampleRate":  sampleRate,
 		"channels":    1,
-		"bpm":         demoBPM,
-		"beats":       demoBeats,
 		"loop":        true,
 		"regenerated": regenerated,
 	}
@@ -657,19 +655,14 @@ func (a *App) handleDemoRiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	force := r.Method == http.MethodPost
-	paths, generated, err := ensureDemoRiffs(a.dataDir, force)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	samples, _, err := readWAVMono(paths[len(paths)-1])
+	_, generated, err := ensureDemoRiffs(a.dataDir, force)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	info := demoInfo(generated, "")
-	info["duration"] = demoDuration(len(samples))
-	info["samples"] = len(samples)
+	info["duration"] = demoAssetDuration
+	info["samples"] = demoAssetSamples
 	if generated || force {
 		suffix := fmt.Sprintf("?t=%d", time.Now().UnixNano())
 		urls := make(map[string]string, len(demoVariants))
@@ -817,11 +810,9 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 	resp["presets"] = map[string]interface{}{"builtin": builtin, "user": user}
 	resp["bandSemantics"] = bandSemanticsNote
 	demo := demoInfo(false, "")
-	if paths, _, err := ensureDemoRiffs(a.dataDir, false); err == nil && len(paths) > 0 {
-		if samples, _, err := readWAVMono(paths[len(paths)-1]); err == nil {
-			demo["duration"] = demoDuration(len(samples))
-			demo["samples"] = len(samples)
-		}
+	if _, _, err := ensureDemoRiffs(a.dataDir, false); err == nil {
+		demo["duration"] = demoAssetDuration
+		demo["samples"] = demoAssetSamples
 	}
 	resp["demo"] = demo
 	writeJSON(w, http.StatusOK, resp)

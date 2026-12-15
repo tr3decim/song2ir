@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — a loopable E-minor riff with palm-mute chugs and open ringing strings synthesized with strummed, pick-position-modeled, pitch-independent loss-filtered Karplus-Strong strings, available in three tone variants: clean (unprocessed, no drive), overdrive (crunch), distorted (high-gain double-stage saturation) (no instrument needed)
+   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean guitar take), overdrive (the distortion take with a 4.5 kHz lowpass), distorted (the full distortion take); no synthesized strings
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -136,9 +136,9 @@ Notes:
 
 ```text
 ~/song2ir-data/
-  demo-clean.wav           built-in preview riff, clean tone (generated on first run, regenerated when outdated)
-  demo-overdrive.wav       built-in preview riff, overdriven tone
-  demo-dist.wav            built-in preview riff, distorted tone
+  demo-clean.wav           embedded clean guitar take (written to data dir on first run, rewritten when outdated)
+  demo-overdrive.wav       embedded lowpassed distortion take
+  demo-dist.wav            embedded full distortion take
   demo-riff.ver            built-in riff version marker
   demo-custom.wav          user-provided preview source
   presets.json             user presets
@@ -166,8 +166,8 @@ GET  /api/presets         -> {builtin, user}
 POST /api/presets         {name, params}
 GET  /api/compare         ?project=<id>&files=a.wav,b.wav
 GET  /api/state           active project, spectrum, history, presets, demo info
-GET  /api/demo-riff       regenerate all tone variants if missing or outdated
-POST /api/demo-riff       force regenerate all tone variants
+GET  /api/demo-riff       rewrite all tone variants from embedded assets if missing or outdated
+POST /api/demo-riff       force rewrite all tone variants from embedded assets
 POST /api/demo-file       multipart custom preview source, max 512 MB
 GET  /api/audio/:file     demo-clean.wav, demo-overdrive.wav, demo-dist.wav or demo-custom.wav
 ```
@@ -195,7 +195,8 @@ analyze.go         decode, channel extraction, window selection, spectrum
 tone.go            tone stack and presets
 synth.go           real-cepstrum minimum-phase IR synthesis
 wav.go             ffmpeg decode/encode, WAV parser, pure-Go 24-bit writer
-demo.go            built-in demo riff generator
+demo.go            built-in demo riff asset copy + versioning
+assets.go          embedded demo riff WAV assets
 project.go         project storage, presets, history
 server.go          app state, jobs, routing
 handlers.go        REST handlers

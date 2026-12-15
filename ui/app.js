@@ -578,7 +578,7 @@ async function loadState() {
     const st = await api('/api/state');
     if (st.presets) state.presets = { builtin: st.presets.builtin || [], user: st.presets.user || [] };
     renderPresets();
-    if (st.demo) $('demoInfo').textContent = `${Number(st.demo.duration || 0).toFixed(2)}s · ${st.demo.bpm || 90} BPM · chugs + open strings · clean / overdriven / distorted · loop`;
+    if (st.demo) $('demoInfo').textContent = `${Number(st.demo.duration || 0).toFixed(2)}s · recorded guitar riff · clean / overdrive / distortion · loop`;
     if (st.active) {
       state.project = st.active;
       setProjectUI(st.active);
@@ -832,7 +832,7 @@ async function loadDemoBuffer(forceRegen) {
   const buf = await loadBufferFromURL(url);
   state.audio.demoBuffer = buf;
   await refreshCompGain();
-  $('demoInfo').textContent = `${Number(info.duration || buf.duration || 0).toFixed(2)}s · ${info.bpm || 90} BPM · chugs + open strings · clean / overdriven / distorted · loop`;
+  $('demoInfo').textContent = `${Number(info.duration || buf.duration || 0).toFixed(2)}s · recorded guitar riff · clean / overdrive / distortion · loop`;
   return buf;
 }
 async function regenerateRiff() {

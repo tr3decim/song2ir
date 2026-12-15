@@ -164,6 +164,10 @@ func readWAVMono(path string) ([]float64, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	return parseWAVMono(raw)
+}
+
+func parseWAVMono(raw []byte) ([]float64, int, error) {
 	if len(raw) < 12 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
 		return nil, 0, errors.New("not a RIFF/WAVE file")
 	}
