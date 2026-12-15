@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	demoVersion       = 16
+	demoVersion       = 17
 	demoVersionFile   = "demo-riff.ver"
 	customName        = "demo-custom.wav"
 	demoCleanAsset    = "assets/demo-clean.wav"
@@ -21,11 +21,12 @@ const (
 var (
 	odExtraPreGain = 1.5
 	distHPFHz      = 90.0
-	distGain1      = 12.0
+	distPreGain    = 25.0
+	distClipCeil   = 0.35
 	distMidGainDB  = 3.5
 	distMidHz      = 800.0
 	distMidQ       = 1.0
-	distStage2     = 2.5
+	distRoundStage = 1.5
 	distPresenceDB = 2.5
 	distPresenceHz = 3200.0
 	distLPFHz      = 7500.0
@@ -191,10 +192,17 @@ func newLowpassBiquad(f0, q float64) *biquad {
 func deriveDistortion(src []float64) []float64 {
 	x := append([]float64(nil), src...)
 	runBiquad(x, newHighpassBiquad(distHPFHz, 0.7071067811865476))
-	for i := range x {
-		x[i] = math.Tanh(distGain1 * x[i])
-	}
 	runBiquad(x, newPeakingBiquad(distMidHz, distMidQ, distMidGainDB))
+	for i := range x {
+		v := x[i] * distPreGain
+		if v > distClipCeil {
+			v = distClipCeil
+		}
+		if v < -distClipCeil {
+			v = -distClipCeil
+		}
+		x[i] = v
+	}
 	peak := 0.0
 	for _, v := range x {
 		if math.Abs(v) > peak {
@@ -207,10 +215,10 @@ func deriveDistortion(src []float64) []float64 {
 			x[i] *= g
 		}
 	}
-	for i := range x {
-		x[i] = math.Tanh(distStage2 * x[i])
-	}
 	runBiquad(x, newHighShelfBiquad(distPresenceHz, distPresenceDB))
+	for i := range x {
+		x[i] = math.Tanh(distRoundStage * x[i])
+	}
 	runBiquad(x, newLowpassBiquad(distLPFHz, 0.7071067811865476))
 	applyEdgeFades(x)
 	normalizePeak(x, 0.7)

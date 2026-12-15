@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean take copied verbatim), overdrive (distortion take with light added drive, 1.5x pre-gain into tanh), distorted (distortion take through a mini high-gain amp chain: 150 Hz HPF, 12x pre-gain into tanh, 800 Hz mid boost, 2.5x second tanh stage, 3.2 kHz presence shelf, 2.2 kHz 2-pole LPF); no synthesized strings
+   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean take copied verbatim), overdrive (distortion take with light added drive, 1.5x pre-gain into tanh), distorted (distortion take through a mini pedal/amp chain: 90 Hz HPF, 800 Hz mid boost, 25x pre-gain into a hard clamp at 0.35, 3.2 kHz presence shelf, 1.5 tanh corner rounding, 7.5 kHz 2-pole LPF); no synthesized strings
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
