@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — a synthesized, loopable E-minor riff with palm-mute chugs and open ringing strings, available in three tone variants: clean (unprocessed, no drive), overdrive (crunch), distorted (high-gain double-stage saturation) (no instrument needed)
+   - **Demo riff (built-in)** — a Karplus-Strong plucked-string synthesized, loopable E-minor riff with palm-mute chugs and open ringing strings, available in three tone variants: clean (unprocessed, no drive), overdrive (crunch), distorted (high-gain double-stage saturation) (no instrument needed)
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.

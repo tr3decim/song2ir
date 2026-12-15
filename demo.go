@@ -14,7 +14,7 @@ const (
 	demoBPM         = 90.0
 	demoBeats       = 8
 	demoSlots       = 16
-	demoVersion     = 4
+	demoVersion     = 5
 	demoVersionFile = "demo-riff.ver"
 	customName      = "demo-custom.wav"
 )
@@ -23,6 +23,16 @@ const (
 	demoDistStage1Drive = 8.0
 	demoDistStage2Drive = 4.0
 	demoDistHPFHz       = 75.0
+)
+
+const (
+	ksOpenDamping   = 0.9975
+	ksChugDamping   = 0.915
+	ksAccentDamping = 0.940
+	ksOpenBurstLP   = 0.55
+	ksChugBurstLP   = 0.22
+	ksAccentBurstLP = 0.28
+	ksDetuneCents   = 3.0
 )
 
 type demoVariant struct {
@@ -40,19 +50,10 @@ var demoVariants = []demoVariant{
 
 var demoMu sync.Mutex
 
-func sawPair(freq float64, t float64, cents float64) float64 {
-	up := freq * math.Pow(2, cents/1200)
-	dn := freq * math.Pow(2, -cents/1200)
-	pu := t*up - math.Floor(t*up)
-	pd := t*dn - math.Floor(t*dn)
-	return (2*pu - 1 + 2*pd - 1) * 0.5
-}
-
 type demoSlot struct {
 	open   bool
 	accent bool
 	root   float64
-	tau    float64
 }
 
 func demoTimeline() [demoSlots]demoSlot {
@@ -62,29 +63,98 @@ func demoTimeline() [demoSlots]demoSlot {
 	d3 := 146.8324
 	g3 := 195.9977
 	b3 := 246.9417
-	chug := func(accent bool, tau float64) demoSlot {
-		return demoSlot{root: e1, accent: accent, tau: tau}
+	chug := func(accent bool) demoSlot {
+		return demoSlot{root: e1, accent: accent}
 	}
-	open := func(root, tau float64) demoSlot {
-		return demoSlot{open: true, root: root, tau: tau}
+	open := func(root float64) demoSlot {
+		return demoSlot{open: true, root: root}
 	}
 	return [demoSlots]demoSlot{
-		open(e2, 0.60),
-		chug(false, 0.070),
-		chug(false, 0.070),
-		chug(false, 0.070),
-		open(a2, 0.55),
-		chug(false, 0.070),
-		chug(false, 0.070),
-		chug(true, 0.165),
-		open(g3, 0.50),
-		chug(false, 0.070),
-		chug(false, 0.070),
-		open(d3, 0.55),
-		chug(true, 0.165),
-		chug(false, 0.070),
-		open(b3, 0.45),
-		chug(true, 0.165),
+		open(e2),
+		chug(false),
+		chug(false),
+		chug(false),
+		open(a2),
+		chug(false),
+		chug(false),
+		chug(true),
+		open(g3),
+		chug(false),
+		chug(false),
+		open(d3),
+		chug(true),
+		chug(false),
+		open(b3),
+		chug(true),
+	}
+}
+
+type ksNoise struct {
+	s uint64
+}
+
+func newKSNoise(seed uint64) *ksNoise {
+	if seed == 0 {
+		seed = 0x9e3779b97f4a7c15
+	}
+	return &ksNoise{s: seed}
+}
+
+func (n *ksNoise) next() float64 {
+	x := n.s
+	x ^= x << 13
+	x ^= x >> 7
+	x ^= x << 17
+	n.s = x
+	return float64(x>>11)/float64(uint64(1)<<53)*2 - 1
+}
+
+func ksAdd(dst []float64, start, dur int, freq, damping, burstLP, amp float64, seed uint64, release int) {
+	period := float64(sampleRate)/freq - 0.5
+	if period < 2 {
+		period = 2
+	}
+	ni := int(math.Floor(period))
+	frac := period - float64(ni)
+	size := ni + 2
+	ring := make([]float64, size)
+	burst := int(0.004 * float64(sampleRate))
+	if burst > ni {
+		burst = ni
+	}
+	if burst < 1 {
+		burst = 1
+	}
+	nz := newKSNoise(seed)
+	lp := 0.0
+	decayScale := 0.35 * float64(burst)
+	for i := 0; i < burst; i++ {
+		env := math.Exp(-float64(i) / decayScale)
+		lp += burstLP * (nz.next() - lp)
+		ring[i%size] = lp * env
+	}
+	prevX := 0.0
+	for n := 0; n < dur; n++ {
+		var y float64
+		if n < ni {
+			y = ring[n%size]
+		} else {
+			i0 := n - ni
+			v0 := ring[i0%size]
+			v1 := ring[(i0-1+size)%size]
+			x := (1-frac)*v0 + frac*v1
+			y = damping * 0.5 * (x + prevX)
+			prevX = x
+			ring[n%size] = y
+		}
+		if math.IsNaN(y) || math.IsInf(y, 0) || y > 4 || y < -4 {
+			y = 0
+		}
+		v := y * amp
+		if release > 0 && dur-n < release {
+			v *= float64(dur-n) / float64(release)
+		}
+		dst[start+n] += v
 	}
 }
 
@@ -92,7 +162,6 @@ func buildDemoRaw() []float64 {
 	total := int(math.Round(demoBeats * 60 / demoBPM * sampleRate))
 	slotSamples := total / demoSlots
 	raw := make([]float64, total)
-	attack := int(0.003 * sampleRate)
 	gap := int(0.010 * sampleRate)
 	release := int(0.050 * sampleRate)
 	timeline := demoTimeline()
@@ -102,30 +171,24 @@ func buildDemoRaw() []float64 {
 		if start >= total {
 			break
 		}
-		parts := []struct {
-			f float64
-			w float64
-		}{
-			{ev.root, 1.0},
-			{ev.root * 1.498307, 0.55},
-			{ev.root * 2, 0.32},
-		}
+		fifth := ev.root * 1.498307
+		octave := ev.root * 2
 		if ev.open {
 			dur := total - start
-			for i := 0; i < dur; i++ {
-				t := float64(i) / sampleRate
-				env := math.Exp(-t / ev.tau)
-				if i < attack {
-					env *= float64(i) / float64(attack)
+			parts := []struct {
+				f float64
+				w float64
+			}{
+				{ev.root, 1.0},
+				{fifth, 0.6},
+				{octave, 0.4},
+			}
+			for pi, p := range parts {
+				for di, cents := range []float64{ksDetuneCents, -ksDetuneCents} {
+					f := p.f * math.Pow(2, cents/1200)
+					seed := uint64(slot+1)*1000003 + uint64(pi)*7919 + uint64(di)*104729 + 0x9e3779b97f4a7c15
+					ksAdd(raw, start, dur, f, ksOpenDamping, ksOpenBurstLP, p.w*0.5, seed, release)
 				}
-				if dur-i < release {
-					env *= float64(dur-i) / float64(release)
-				}
-				v := 0.0
-				for _, p := range parts {
-					v += p.w * sawPair(p.f, t, 9)
-				}
-				raw[start+i] += v * env * 0.9
 			}
 			continue
 		}
@@ -133,27 +196,27 @@ func buildDemoRaw() []float64 {
 		if start+dur > total {
 			dur = total - start
 		}
+		wf := 0.32
+		wo := 0.22
+		damping := ksChugDamping
+		burstLP := ksChugBurstLP
 		if ev.accent {
-			parts[1].w = 0.62
-			parts[2].w = 0.5
-		} else {
-			parts[1].w = 0.32
-			parts[2].w = 0.22
+			wf = 0.62
+			wo = 0.5
+			damping = ksAccentDamping
+			burstLP = ksAccentBurstLP
 		}
-		for i := 0; i < dur; i++ {
-			t := float64(i) / sampleRate
-			env := math.Exp(-t / ev.tau)
-			if i < attack {
-				env *= float64(i) / float64(attack)
-			}
-			if dur-i < 240 {
-				env *= float64(dur-i) / 240
-			}
-			v := 0.0
-			for _, p := range parts {
-				v += p.w * sawPair(p.f, t, 6)
-			}
-			raw[start+i] += v * env
+		parts := []struct {
+			f float64
+			w float64
+		}{
+			{ev.root, 1.0},
+			{fifth, wf},
+			{octave, wo},
+		}
+		for pi, p := range parts {
+			seed := uint64(slot+1)*1000003 + uint64(pi)*7919 + 0x9e3779b97f4a7c15
+			ksAdd(raw, start, dur, p.f, damping, burstLP, p.w, seed, 240)
 		}
 	}
 	return raw
