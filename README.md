@@ -94,7 +94,7 @@ The server binds to `127.0.0.1:8080` (localhost only) and opens your default bro
 2. **Tone panel** — sliders and numeric fields for the full stack; the shaped curve overlays the original live. Presets load whole stacks; save your own.
 3. **Synthesize** — generates the IR WAV (saved to project history, downloadable).
 4. **Preview** — hear the IR:
-   - **Demo riff (built-in)** — embedded recordings of a real guitar, loopable, in three tone variants: clean (clean guitar take), overdrive (the distortion guitar take, as recorded), distorted (the distortion take pushed through an additional soft-clip overdrive, tanh ×3); no synthesized strings
+   - **Demo riff (built-in)** — an embedded recording of a real guitar, loopable, in three tone variants derived from the clean take: clean (copied verbatim), overdrive (gain-staged tanh drive with 4.5x pre-gain), distorted (6x pre-gain into cascaded tanh saturation with an 80 Hz pre-drive highpass); no synthesized strings, and the distortion-take asset is no longer shipped
    - **Custom file** — loop any audio file through the IR
    - **Live input** — plug your guitar into an audio interface and play through the IR (Web Audio, ~10–30 ms latency)
    - The IR **hot-swaps** on every parameter change — audible immediately.
@@ -137,8 +137,8 @@ Notes:
 ```text
 ~/song2ir-data/
   demo-clean.wav           embedded clean guitar take (written to data dir on first run, rewritten when outdated)
-  demo-overdrive.wav       embedded distortion take, as recorded
-  demo-dist.wav            embedded distortion take + additional soft-clip overdrive
+  demo-overdrive.wav       derived at runtime from the embedded clean take via gain-staged tanh drive (pre-gain 4.5)
+  demo-dist.wav            derived at runtime from the embedded clean take via higher-gain cascaded saturation + 80 Hz pre-drive highpass (pre-gain 6)
   demo-riff.ver            built-in riff version marker
   demo-custom.wav          user-provided preview source
   presets.json             user presets
@@ -196,7 +196,7 @@ tone.go            tone stack and presets
 synth.go           real-cepstrum minimum-phase IR synthesis
 wav.go             ffmpeg decode/encode, WAV parser, pure-Go 24-bit writer
 demo.go            built-in demo riff asset copy + versioning
-assets.go          embedded demo riff WAV assets
+assets.go          embedded clean guitar take asset
 project.go         project storage, presets, history
 server.go          app state, jobs, routing
 handlers.go        REST handlers
